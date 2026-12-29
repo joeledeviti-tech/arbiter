@@ -8,6 +8,10 @@ import {
   generaAccoppiamentiSvizzero,
 } from "@/lib/svizzero";
 import { generaAccoppiamentiGirone } from "@/lib/girone";
+import {
+  generaAccoppiamentiEliminazione,
+  turniEliminazione,
+} from "@/lib/eliminazione";
 
 type Torneo = {
   id: string;
@@ -17,6 +21,15 @@ type Torneo = {
   turni: number;
   luogo: string | null;
   data: string | null;
+  ora: string | null;
+  ora_fine: string | null;
+  quota: number | null;
+  tempo: string | null;
+  premi: string | null;
+  scadenza_iscrizioni: string | null;
+  max_giocatori: number | null;
+  contatto: string | null;
+  note: string | null;
   stato: string;
 };
 
@@ -64,6 +77,15 @@ const nomiRuolo: Record<string, string> = {
 };
 
 const risultatiPossibili = ["1-0", "1/2-1/2", "0-1", "1-0F", "0-1F", "0-0F"];
+const risultatiEliminazione = ["1-0", "0-1", "1-0F", "0-1F"];
+
+function oggiLocale() {
+  const adesso = new Date();
+  const anno = adesso.getFullYear();
+  const mese = String(adesso.getMonth() + 1).padStart(2, "0");
+  const giorno = String(adesso.getDate()).padStart(2, "0");
+  return `${anno}-${mese}-${giorno}`;
+}
 
 function nomeGiocatore(giocatore?: Giocatore) {
   if (!giocatore) return "—";
@@ -100,7 +122,6 @@ function Avatar({
     </span>
   );
 }
-
 function TorneoPageInterna() {
   const router = useRouter();
   const params = useParams();
@@ -124,6 +145,7 @@ function TorneoPageInterna() {
     useState<Giocatore | null>(null);
   const [annullaTorneoAperto, setAnnullaTorneoAperto] = useState(false);
   const [eliminaTurnoAperto, setEliminaTurnoAperto] = useState(false);
+  const [impostazioniAperte, setImpostazioniAperte] = useState(false);
 
   const [nome, setNome] = useState("");
   const [cognome, setCognome] = useState("");
@@ -133,6 +155,21 @@ function TorneoPageInterna() {
   const [club, setClub] = useState("");
   const [quotaPagata, setQuotaPagata] = useState(false);
   const [caricamento, setCaricamento] = useState(false);
+
+  const [modNome, setModNome] = useState("");
+  const [modFormato, setModFormato] = useState("svizzero");
+  const [modTurni, setModTurni] = useState(5);
+  const [modLuogo, setModLuogo] = useState("");
+  const [modData, setModData] = useState("");
+  const [modOra, setModOra] = useState("");
+  const [modOraFine, setModOraFine] = useState("");
+  const [modQuota, setModQuota] = useState("");
+  const [modTempo, setModTempo] = useState("");
+  const [modPremi, setModPremi] = useState("");
+  const [modScadenza, setModScadenza] = useState("");
+  const [modMaxGiocatori, setModMaxGiocatori] = useState("");
+  const [modContatto, setModContatto] = useState("");
+  const [modNote, setModNote] = useState("");
 
   const puoArbitrare =
     sonoCreatore || ruoloTorneo === "arbitro" || ruoloTorneo === "entrambi";
@@ -164,7 +201,7 @@ function TorneoPageInterna() {
 
     const { data: torneoData, error } = await supabase
       .from("tournaments")
-      .select("id, creator_id, nome, formato, turni, luogo, data, stato")
+      .select("*")
       .eq("id", params.id)
       .single();
 
@@ -214,8 +251,7 @@ function TorneoPageInterna() {
   useEffect(() => {
     carica();
   }, [carica]);
-
-  const staffOrdinato = useMemo(() => {
+    const staffOrdinato = useMemo(() => {
     return [...staff].sort((a, b) => {
       const peso = (membro: MembroStaff) => {
         if (membro.creatore) return 0;
@@ -247,6 +283,11 @@ function TorneoPageInterna() {
     return Math.max(...partite.map((p) => p.turno));
   }, [partite]);
 
+  const turniTotali =
+    torneo?.formato === "eliminazione"
+      ? turniEliminazione(giocatori.filter((g) => !g.ritirato).length)
+      : (torneo?.turni ?? 0);
+
   const turnoMostrato =
     turnoVisto === null
       ? ultimoTurno
@@ -258,7 +299,74 @@ function TorneoPageInterna() {
   const partiteUltimoTurno = partite.filter((p) => p.turno === ultimoTurno);
   const risultatiMancanti = partiteUltimoTurno.some((p) => !p.risultato);
   const torneoFinito =
-    torneo !== null && ultimoTurno >= torneo.turni && !risultatiMancanti;
+    torneo !== null &&
+    turniTotali > 0 &&
+    ultimoTurno >= turniTotali &&
+    !risultatiMancanti;
+
+  function apriImpostazioni() {
+    if (!torneo) return;
+    setModNome(torneo.nome);
+    setModFormato(torneo.formato);
+    setModTurni(torneo.turni);
+    setModLuogo(torneo.luogo ?? "");
+    setModData(torneo.data ?? "");
+    setModOra(torneo.ora?.slice(0, 5) ?? "");
+    setModOraFine(torneo.ora_fine?.slice(0, 5) ?? "");
+    setModQuota(torneo.quota?.toString() ?? "");
+    setModTempo(torneo.tempo ?? "");
+    setModPremi(torneo.premi ?? "");
+    setModScadenza(torneo.scadenza_iscrizioni ?? "");
+    setModMaxGiocatori(torneo.max_giocatori?.toString() ?? "");
+    setModContatto(torneo.contatto ?? "");
+    setModNote(torneo.note ?? "");
+    setImpostazioniAperte(true);
+  }
+
+  async function salvaImpostazioni(e: React.FormEvent) {
+    e.preventDefault();
+    if (!torneo) return;
+
+    if (modData && modData < oggiLocale() && modData !== torneo.data) {
+      setMessaggio("La data del torneo non può essere nel passato.");
+      return;
+    }
+
+    if (modOra && modOraFine && modOraFine <= modOra) {
+      setMessaggio("L'orario di fine deve essere dopo l'orario di inizio.");
+      return;
+    }
+
+    const supabase = createClient();
+    const { error } = await supabase
+      .from("tournaments")
+      .update({
+        nome: modNome,
+        formato: ultimoTurno === 0 ? modFormato : torneo.formato,
+        turni: ultimoTurno === 0 ? modTurni : torneo.turni,
+        luogo: modLuogo || null,
+        data: modData || null,
+        ora: modOra || null,
+        ora_fine: modOraFine || null,
+        quota: modQuota ? Number(modQuota) : null,
+        tempo: modTempo || null,
+        premi: modPremi || null,
+        scadenza_iscrizioni: modScadenza || null,
+        max_giocatori: modMaxGiocatori ? Number(modMaxGiocatori) : null,
+        contatto: modContatto || null,
+        note: modNote || null,
+      })
+      .eq("id", torneo.id);
+
+    if (error) {
+      setMessaggio("Errore: " + error.message);
+      return;
+    }
+
+    setImpostazioniAperte(false);
+    setMessaggio("Informazioni del torneo aggiornate.");
+    carica();
+  }
 
   async function confermaRimuoviDalloStaff() {
     if (!torneo || !membroDaRimuovere) return;
@@ -319,8 +427,7 @@ function TorneoPageInterna() {
     setMessaggio(data);
     carica();
   }
-
-  async function aggiungi(e: React.FormEvent) {
+    async function aggiungi(e: React.FormEvent) {
     e.preventDefault();
     setCaricamento(true);
     setMessaggio("");
@@ -385,7 +492,7 @@ function TorneoPageInterna() {
     }
 
     const prossimoTurno = ultimoTurno + 1;
-    if (prossimoTurno > torneo.turni) {
+    if (prossimoTurno > turniTotali) {
       setMessaggio("I turni sono finiti.");
       return;
     }
@@ -393,7 +500,9 @@ function TorneoPageInterna() {
     const accoppiamenti =
       torneo.formato === "girone"
         ? generaAccoppiamentiGirone(giocatori, prossimoTurno)
-        : generaAccoppiamentiSvizzero(giocatori, partite, prossimoTurno);
+        : torneo.formato === "eliminazione"
+          ? generaAccoppiamentiEliminazione(giocatori, partite, prossimoTurno)
+          : generaAccoppiamentiSvizzero(giocatori, partite, prossimoTurno);
 
     const supabase = createClient();
     const { error } = await supabase.from("matches").insert(
@@ -457,8 +566,7 @@ function TorneoPageInterna() {
       : ultimoTurno === 0
         ? "Genera Turno 1"
         : `Genera Turno ${ultimoTurno + 1}`;
-
-  return (
+          return (
     <main className="min-h-screen bg-neutral-50 text-neutral-900">
       <header className="border-b border-neutral-200 bg-white">
         <div className="mx-auto flex max-w-5xl items-center justify-between px-6 py-4">
@@ -479,10 +587,27 @@ function TorneoPageInterna() {
 
       <div className="mx-auto max-w-5xl px-6 py-16">
         <p className="text-sm uppercase tracking-widest text-neutral-500">
-          {nomiFormato[torneo.formato] ?? torneo.formato} · {torneo.turni} turni
+          {nomiFormato[torneo.formato] ?? torneo.formato}
+          {torneo.formato === "eliminazione"
+            ? ""
+            : ` · ${torneo.turni} turni`}
           {torneo.luogo ? ` · ${torneo.luogo}` : ""}
+          {torneo.data ? ` · ${torneo.data}` : ""}
+          {torneo.ora ? ` · ${torneo.ora.slice(0, 5)}` : ""}
+          {torneo.ora_fine ? `–${torneo.ora_fine.slice(0, 5)}` : ""}
         </p>
-        <h1 className="mt-3 text-4xl font-semibold">{torneo.nome}</h1>
+        <div className="mt-3 flex items-start justify-between gap-4">
+          <h1 className="text-4xl font-semibold">{torneo.nome}</h1>
+          {sonoCreatore && (
+            <button
+              onClick={apriImpostazioni}
+              title="Impostazioni torneo"
+              className="rounded-full border border-neutral-300 bg-white px-4 py-2 text-lg"
+            >
+              ⚙
+            </button>
+          )}
+        </div>
         {ruoloTorneo && (
           <p className="mt-2 text-sm text-neutral-500">
             Il tuo ruolo in questo torneo: {nomiRuolo[ruoloTorneo] ?? ruoloTorneo}
@@ -597,13 +722,12 @@ function TorneoPageInterna() {
             </table>
           </div>
         </section>
-
-        <section className="mt-14">
+                <section className="mt-14">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <h2 className="text-2xl font-semibold">
               {ultimoTurno === 0
                 ? "Accoppiamenti"
-                : `Turno ${turnoMostrato} di ${torneo.turni}`}
+                : `Turno ${turnoMostrato} di ${turniTotali}`}
             </h2>
             <div className="flex flex-wrap gap-2">
               {puoArbitrare && ultimoTurno > 0 && (
@@ -714,7 +838,9 @@ function TorneoPageInterna() {
                         )}
                   </p>
                   {partita.risultato === "bye" ? (
-                    <span className="text-sm text-neutral-600">1 punto</span>
+                    <span className="text-sm text-neutral-600">
+                      Passa il turno
+                    </span>
                   ) : puoArbitrare ? (
                     <select
                       value={partita.risultato ?? ""}
@@ -722,7 +848,10 @@ function TorneoPageInterna() {
                       className="rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm"
                     >
                       <option value="">Risultato</option>
-                      {risultatiPossibili.map((risultato) => (
+                      {(torneo.formato === "eliminazione"
+                        ? risultatiEliminazione
+                        : risultatiPossibili
+                      ).map((risultato) => (
                         <option key={risultato} value={risultato}>
                           {risultato}
                         </option>
@@ -738,8 +867,7 @@ function TorneoPageInterna() {
             )}
           </div>
         </section>
-
-        <section className="mt-14">
+                <section className="mt-14">
           <h2 className="text-2xl font-semibold">
             Giocatori ({giocatori.length})
           </h2>
@@ -871,8 +999,187 @@ function TorneoPageInterna() {
           </div>
         </section>
       </div>
+            {impostazioniAperte && (
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-black/50 px-4 py-10">
+          <form
+            onSubmit={salvaImpostazioni}
+            className="mx-auto grid w-full max-w-2xl gap-5 rounded-lg bg-white p-6 shadow-xl sm:grid-cols-2"
+          >
+            <h2 className="text-xl font-semibold sm:col-span-2">
+              Impostazioni torneo
+            </h2>
 
-      {membroDaRimuovere && (
+            <div className="sm:col-span-2">
+              <label className={labelClass}>Nome del torneo</label>
+              <input
+                required
+                value={modNome}
+                onChange={(e) => setModNome(e.target.value)}
+                className={inputClass}
+              />
+            </div>
+
+            <div>
+              <label className={labelClass}>Formato</label>
+              <select
+                value={modFormato}
+                onChange={(e) => setModFormato(e.target.value)}
+                disabled={ultimoTurno > 0}
+                className={inputClass}
+              >
+                <option value="svizzero">Sistema svizzero</option>
+                <option value="girone">Girone all&apos;italiana</option>
+                <option value="eliminazione">Eliminazione diretta</option>
+              </select>
+              {ultimoTurno > 0 && (
+                <p className="mt-1 text-xs text-neutral-500">
+                  Formato e turni si cambiano solo prima di generare il Turno 1,
+                  oppure dopo aver annullato il torneo.
+                </p>
+              )}
+            </div>
+
+            <div>
+              <label className={labelClass}>Turni</label>
+              <input
+                type="number"
+                min={1}
+                value={modTurni}
+                onChange={(e) => setModTurni(Number(e.target.value))}
+                disabled={ultimoTurno > 0}
+                className={inputClass}
+              />
+            </div>
+
+            <div>
+              <label className={labelClass}>Luogo</label>
+              <input
+                value={modLuogo}
+                onChange={(e) => setModLuogo(e.target.value)}
+                className={inputClass}
+              />
+            </div>
+
+            <div>
+              <label className={labelClass}>Data</label>
+              <input
+                type="date"
+                min={oggiLocale()}
+                value={modData}
+                onChange={(e) => setModData(e.target.value)}
+                className={inputClass}
+              />
+            </div>
+
+            <div>
+              <label className={labelClass}>Ora di inizio</label>
+              <input
+                type="time"
+                value={modOra}
+                onChange={(e) => setModOra(e.target.value)}
+                className={inputClass}
+              />
+            </div>
+
+            <div>
+              <label className={labelClass}>Ora di fine indicativa</label>
+              <input
+                type="time"
+                value={modOraFine}
+                onChange={(e) => setModOraFine(e.target.value)}
+                className={inputClass}
+              />
+            </div>
+
+            <div>
+              <label className={labelClass}>Quota di iscrizione (€)</label>
+              <input
+                type="number"
+                min={0}
+                step="0.01"
+                value={modQuota}
+                onChange={(e) => setModQuota(e.target.value)}
+                className={inputClass}
+              />
+            </div>
+
+            <div>
+              <label className={labelClass}>Tempo di riflessione</label>
+              <input
+                value={modTempo}
+                onChange={(e) => setModTempo(e.target.value)}
+                className={inputClass}
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className={labelClass}>Premi</label>
+              <input
+                value={modPremi}
+                onChange={(e) => setModPremi(e.target.value)}
+                className={inputClass}
+              />
+            </div>
+
+            <div>
+              <label className={labelClass}>Scadenza iscrizioni</label>
+              <input
+                type="date"
+                value={modScadenza}
+                onChange={(e) => setModScadenza(e.target.value)}
+                className={inputClass}
+              />
+            </div>
+
+            <div>
+              <label className={labelClass}>Massimo giocatori</label>
+              <input
+                type="number"
+                min={2}
+                value={modMaxGiocatori}
+                onChange={(e) => setModMaxGiocatori(e.target.value)}
+                className={inputClass}
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className={labelClass}>Contatto per iscriversi</label>
+              <input
+                value={modContatto}
+                onChange={(e) => setModContatto(e.target.value)}
+                className={inputClass}
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className={labelClass}>Note</label>
+              <textarea
+                value={modNote}
+                onChange={(e) => setModNote(e.target.value)}
+                className={inputClass}
+                rows={3}
+              />
+            </div>
+
+            <div className="flex justify-end gap-3 sm:col-span-2">
+              <button
+                type="button"
+                onClick={() => setImpostazioniAperte(false)}
+                className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm"
+              >
+                Annulla
+              </button>
+              <button
+                type="submit"
+                className="rounded-md bg-neutral-900 px-4 py-2 text-sm text-white"
+              >
+                Salva modifiche
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+            {membroDaRimuovere && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4">
           <div className="w-full max-w-md rounded-lg bg-white p-6 shadow-xl">
             <h2 className="text-xl font-semibold">Rimuovere dallo staff?</h2>

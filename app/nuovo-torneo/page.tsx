@@ -4,27 +4,36 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 
+function oggiLocale() {
+  const adesso = new Date();
+  const anno = adesso.getFullYear();
+  const mese = String(adesso.getMonth() + 1).padStart(2, "0");
+  const giorno = String(adesso.getDate()).padStart(2, "0");
+  return `${anno}-${mese}-${giorno}`;
+}
+
 export default function NuovoTorneoPage() {
   const router = useRouter();
-  const [puoCreare, setPuoCreare] = useState<boolean | null>(null);
+  const [ruoloProfilo, setRuoloProfilo] = useState<string | null>(null);
   const [nome, setNome] = useState("");
   const [formato, setFormato] = useState("svizzero");
   const [turni, setTurni] = useState(5);
   const [luogo, setLuogo] = useState("");
   const [data, setData] = useState("");
   const [ora, setOra] = useState("");
+  const [oraFine, setOraFine] = useState("");
   const [quota, setQuota] = useState("");
   const [tempo, setTempo] = useState("");
   const [premi, setPremi] = useState("");
   const [scadenzaIscrizioni, setScadenzaIscrizioni] = useState("");
-  const [contatto, setContatto] = useState("");
   const [maxGiocatori, setMaxGiocatori] = useState("");
+  const [contatto, setContatto] = useState("");
   const [note, setNote] = useState("");
   const [messaggio, setMessaggio] = useState("");
   const [caricamento, setCaricamento] = useState(false);
 
   useEffect(() => {
-    async function controllaRuolo() {
+    async function caricaRuolo() {
       const supabase = createClient();
       const {
         data: { user },
@@ -41,17 +50,27 @@ export default function NuovoTorneoPage() {
         .eq("id", user.id)
         .single();
 
-      setPuoCreare(
-        profilo?.ruolo === "organizzatore" || profilo?.ruolo === "entrambi"
-      );
+      setRuoloProfilo(profilo?.ruolo ?? null);
     }
-    controllaRuolo();
+
+    caricaRuolo();
   }, [router]);
 
   async function crea(e: React.FormEvent) {
     e.preventDefault();
-    setCaricamento(true);
     setMessaggio("");
+
+    if (data && data < oggiLocale()) {
+      setMessaggio("La data del torneo non può essere nel passato.");
+      return;
+    }
+
+    if (ora && oraFine && oraFine <= ora) {
+      setMessaggio("L'orario di fine deve essere dopo l'orario di inizio.");
+      return;
+    }
+
+    setCaricamento(true);
 
     const supabase = createClient();
     const {
@@ -60,20 +79,6 @@ export default function NuovoTorneoPage() {
 
     if (!user) {
       router.push("/login");
-      return;
-    }
-
-    const { data: profilo } = await supabase
-      .from("profiles")
-      .select("ruolo")
-      .eq("id", user.id)
-      .single();
-
-    if (profilo?.ruolo === "arbitro") {
-      setCaricamento(false);
-      setMessaggio(
-        "Come solo arbitro non puoi creare tornei. Cambia il ruolo nel profilo in Arbitro e organizzatore."
-      );
       return;
     }
 
@@ -87,13 +92,15 @@ export default function NuovoTorneoPage() {
         luogo: luogo || null,
         data: data || null,
         ora: ora || null,
-        quota: quota || null,
+        ora_fine: oraFine || null,
+        quota: quota ? Number(quota) : null,
         tempo: tempo || null,
         premi: premi || null,
         scadenza_iscrizioni: scadenzaIscrizioni || null,
-        contatto: contatto || null,
         max_giocatori: maxGiocatori ? Number(maxGiocatori) : null,
+        contatto: contatto || null,
         note: note || null,
+        stato: "bozza",
       })
       .select("id")
       .single();
@@ -104,11 +111,20 @@ export default function NuovoTorneoPage() {
       return;
     }
 
-    await supabase.from("tournament_members").insert({
-      tournament_id: torneo.id,
-      user_id: user.id,
-      ruolo: profilo?.ruolo ?? "entrambi",
-    });
+    const { error: erroreMembro } = await supabase
+      .from("tournament_members")
+      .insert({
+        tournament_id: torneo.id,
+        user_id: user.id,
+        ruolo: ruoloProfilo,
+      });
+
+    setCaricamento(false);
+
+    if (erroreMembro) {
+      setMessaggio("Torneo creato, ma errore staff: " + erroreMembro.message);
+      return;
+    }
 
     router.push(`/tornei/${torneo.id}`);
   }
@@ -117,216 +133,202 @@ export default function NuovoTorneoPage() {
     "mt-1 w-full rounded-md border border-neutral-300 bg-white px-3 py-2";
   const labelClass = "block text-sm font-medium";
 
-  if (puoCreare === null) {
+  if (ruoloProfilo === "arbitro") {
     return (
       <main className="min-h-screen bg-neutral-50 text-neutral-900">
-        <div className="mx-auto max-w-2xl px-6 py-20">
-          <p className="text-neutral-600">Caricamento...</p>
+        <div className="mx-auto max-w-3xl px-6 py-20">
+          <h1 className="text-4xl font-semibold">Nuovo torneo</h1>
+          <p className="mt-6 text-neutral-700">
+            Come solo arbitro non puoi creare tornei. Cambia il ruolo nel tuo
+            profilo in organizzatore, oppure fatti invitare in un torneo da un
+            organizzatore.
+          </p>
+          <a
+            href="/dashboard"
+            className="mt-8 inline-block rounded-md border border-neutral-300 bg-white px-5 py-3"
+          >
+            Torna ai tuoi tornei
+          </a>
         </div>
       </main>
     );
   }
-
-  if (!puoCreare) {
     return (
-      <main className="min-h-screen bg-neutral-50 text-neutral-900">
-        <div className="mx-auto max-w-2xl px-6 py-20">
-          <h1 className="text-3xl font-semibold">Nuovo torneo</h1>
-          <p className="mt-4 text-neutral-600">
-            Come solo arbitro non puoi creare tornei. Un torneo deve nascere da
-            un organizzatore, oppure da chi è arbitro e organizzatore.
-          </p>
-          <p className="mt-4 text-neutral-600">
-            Se vuoi crearne uno tuo, cambia il ruolo nel profilo in{" "}
-            <strong>Arbitro e organizzatore</strong>. Altrimenti fatti invitare
-            da un organizzatore.
-          </p>
-          <div className="mt-8 flex gap-3">
-            <a
-              href="/profilo"
-              className="rounded-md bg-neutral-900 px-5 py-3 text-white"
-            >
-              Vai al profilo
-            </a>
-            <a
-              href="/dashboard"
-              className="rounded-md border border-neutral-300 bg-white px-5 py-3"
-            >
-              Torna ai tuoi tornei
-            </a>
-          </div>
-        </div>
-      </main>
-    );
-  }
-
-  return (
     <main className="min-h-screen bg-neutral-50 text-neutral-900">
-      <div className="mx-auto max-w-2xl px-6 py-20">
-        <h1 className="text-3xl font-semibold">Nuovo torneo</h1>
-        <p className="mt-4 text-neutral-600">
-          Dati del torneo. La sezione locandina è opzionale: compilala se vuoi
-          generare la locandina da Arbiter.
-        </p>
+      <div className="mx-auto max-w-3xl px-6 py-16">
+        <h1 className="text-4xl font-semibold">Nuovo torneo</h1>
 
-        <form onSubmit={crea} className="mt-8 space-y-4">
-          <div>
+        <form
+          onSubmit={crea}
+          className="mt-10 grid gap-5 rounded-lg border border-neutral-200 bg-white p-6 sm:grid-cols-2"
+        >
+          <div className="sm:col-span-2">
             <label className={labelClass}>Nome del torneo</label>
             <input
               required
               value={nome}
               onChange={(e) => setNome(e.target.value)}
-              placeholder="Mozzano Chess Tournament"
               className={inputClass}
             />
           </div>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div>
-              <label className={labelClass}>Formato</label>
-              <select
-                value={formato}
-                onChange={(e) => setFormato(e.target.value)}
-                className={inputClass}
-              >
-                <option value="svizzero">Sistema svizzero</option>
-                <option value="girone">Girone all&apos;italiana</option>
-                <option value="eliminazione">Eliminazione diretta</option>
-              </select>
-            </div>
-            <div>
-              <label className={labelClass}>Turni</label>
-              <input
-                type="number"
-                min={1}
-                required
-                value={turni}
-                onChange={(e) => setTurni(Number(e.target.value))}
-                className={inputClass}
-              />
-            </div>
+
+          <div>
+            <label className={labelClass}>Formato</label>
+            <select
+              value={formato}
+              onChange={(e) => setFormato(e.target.value)}
+              className={inputClass}
+            >
+              <option value="svizzero">Sistema svizzero</option>
+              <option value="girone">Girone all&apos;italiana</option>
+              <option value="eliminazione">Eliminazione diretta</option>
+            </select>
           </div>
+
+          <div>
+            <label className={labelClass}>Turni</label>
+            <input
+              type="number"
+              min={1}
+              required
+              value={turni}
+              onChange={(e) => setTurni(Number(e.target.value))}
+              className={inputClass}
+            />
+          </div>
+
           <div>
             <label className={labelClass}>Luogo</label>
             <input
               value={luogo}
               onChange={(e) => setLuogo(e.target.value)}
-              placeholder="Mozzano (Ascoli Piceno)"
               className={inputClass}
             />
           </div>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div>
-              <label className={labelClass}>Data</label>
-              <input
-                type="date"
-                value={data}
-                onChange={(e) => setData(e.target.value)}
-                className={inputClass}
-              />
-            </div>
-            <div>
-              <label className={labelClass}>Ora di inizio</label>
-              <input
-                type="time"
-                value={ora}
-                onChange={(e) => setOra(e.target.value)}
-                className={inputClass}
-              />
-            </div>
+
+          <div>
+            <label className={labelClass}>Data</label>
+            <input
+              type="date"
+              min={oggiLocale()}
+              value={data}
+              onChange={(e) => setData(e.target.value)}
+              className={inputClass}
+            />
           </div>
 
-          <details className="rounded-lg border border-neutral-200 bg-white p-5">
-            <summary className="cursor-pointer font-semibold">
-              Dati per la locandina (opzionale)
+          <div>
+            <label className={labelClass}>Ora di inizio</label>
+            <input
+              type="time"
+              value={ora}
+              onChange={(e) => setOra(e.target.value)}
+              className={inputClass}
+            />
+          </div>
+
+          <div>
+            <label className={labelClass}>Ora di fine indicativa</label>
+            <input
+              type="time"
+              value={oraFine}
+              onChange={(e) => setOraFine(e.target.value)}
+              className={inputClass}
+            />
+          </div>
+
+          <details className="rounded-md border border-neutral-200 p-4 sm:col-span-2">
+            <summary className="cursor-pointer font-medium">
+              Dati per la locandina
             </summary>
-            <div className="mt-5 space-y-4">
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div>
-                  <label className={labelClass}>Quota di iscrizione</label>
-                  <input
-                    value={quota}
-                    onChange={(e) => setQuota(e.target.value)}
-                    placeholder="5 €"
-                    className={inputClass}
-                  />
-                </div>
-                <div>
-                  <label className={labelClass}>Tempo di riflessione</label>
-                  <input
-                    value={tempo}
-                    onChange={(e) => setTempo(e.target.value)}
-                    placeholder="15 minuti"
-                    className={inputClass}
-                  />
-                </div>
+            <div className="mt-5 grid gap-5 sm:grid-cols-2">
+              <div>
+                <label className={labelClass}>Quota di iscrizione (€)</label>
+                <input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={quota}
+                  onChange={(e) => setQuota(e.target.value)}
+                  className={inputClass}
+                />
               </div>
               <div>
+                <label className={labelClass}>Tempo di riflessione</label>
+                <input
+                  value={tempo}
+                  onChange={(e) => setTempo(e.target.value)}
+                  placeholder="10+5, 15+10..."
+                  className={inputClass}
+                />
+              </div>
+              <div className="sm:col-span-2">
                 <label className={labelClass}>Premi</label>
                 <input
                   value={premi}
                   onChange={(e) => setPremi(e.target.value)}
-                  placeholder="Coppa, medaglie e cesti locali"
                   className={inputClass}
                 />
               </div>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div>
-                  <label className={labelClass}>Scadenza iscrizioni</label>
-                  <input
-                    type="date"
-                    value={scadenzaIscrizioni}
-                    onChange={(e) => setScadenzaIscrizioni(e.target.value)}
-                    className={inputClass}
-                  />
-                </div>
-                <div>
-                  <label className={labelClass}>Max giocatori</label>
-                  <input
-                    type="number"
-                    min={2}
-                    value={maxGiocatori}
-                    onChange={(e) => setMaxGiocatori(e.target.value)}
-                    placeholder="20"
-                    className={inputClass}
-                  />
-                </div>
+              <div>
+                <label className={labelClass}>Scadenza iscrizioni</label>
+                <input
+                  type="date"
+                  value={scadenzaIscrizioni}
+                  onChange={(e) => setScadenzaIscrizioni(e.target.value)}
+                  className={inputClass}
+                />
               </div>
               <div>
+                <label className={labelClass}>Massimo giocatori</label>
+                <input
+                  type="number"
+                  min={2}
+                  value={maxGiocatori}
+                  onChange={(e) => setMaxGiocatori(e.target.value)}
+                  className={inputClass}
+                />
+              </div>
+              <div className="sm:col-span-2">
                 <label className={labelClass}>Contatto per iscriversi</label>
                 <input
                   value={contatto}
                   onChange={(e) => setContatto(e.target.value)}
-                  placeholder="Telefono o WhatsApp"
                   className={inputClass}
                 />
               </div>
-              <div>
+              <div className="sm:col-span-2">
                 <label className={labelClass}>Note</label>
                 <textarea
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
-                  placeholder="Torneo amatoriale non omologato..."
                   className={inputClass}
+                  rows={3}
                 />
               </div>
             </div>
           </details>
 
-          <button
-            type="submit"
-            disabled={caricamento}
-            className="w-full rounded-md bg-neutral-900 px-5 py-3 text-white disabled:opacity-50"
-          >
-            {caricamento ? "Creazione..." : "Crea torneo"}
-          </button>
-        </form>
+          {messaggio && (
+            <p className="text-sm text-red-700 sm:col-span-2">{messaggio}</p>
+          )}
 
-        {messaggio && <p className="mt-4 text-sm text-neutral-700">{messaggio}</p>}
-        <p className="mt-6 text-sm text-neutral-600">
-          <a href="/dashboard" className="underline">
-            Torna ai tuoi tornei
-          </a>
-        </p>
+          <div className="flex flex-wrap gap-3 sm:col-span-2">
+            <button
+              type="submit"
+              disabled={caricamento}
+              className="rounded-md bg-neutral-900 px-5 py-3 text-white disabled:opacity-50"
+            >
+              {caricamento ? "Creazione..." : "Crea torneo"}
+            </button>
+            <a
+              href="/dashboard"
+              className="rounded-md border border-neutral-300 bg-white px-5 py-3"
+            >
+              Annulla
+            </a>
+          </div>
+        </form>
       </div>
     </main>
   );
