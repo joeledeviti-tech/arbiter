@@ -6,14 +6,18 @@ import { createClient } from "@/lib/supabase/client";
 
 export default function ProfiloPage() {
   const router = useRouter();
+  const [utenteId, setUtenteId] = useState("");
+  const [emailAttuale, setEmailAttuale] = useState("");
+  const [nuovaEmail, setNuovaEmail] = useState("");
   const [nome, setNome] = useState("");
   const [cognome, setCognome] = useState("");
   const [ruolo, setRuolo] = useState("entrambi");
-  const [messaggio, setMessaggio] = useState("");
+  const [fotoUrl, setFotoUrl] = useState<string | null>(null);
+  const [messaggio, setMessaggio] = useState("Caricamento...");
   const [caricamento, setCaricamento] = useState(false);
 
   useEffect(() => {
-    async function caricaProfilo() {
+    async function carica() {
       const supabase = createClient();
       const {
         data: { user },
@@ -24,9 +28,13 @@ export default function ProfiloPage() {
         return;
       }
 
+      setUtenteId(user.id);
+      setEmailAttuale(user.email ?? "");
+      setNuovaEmail(user.email ?? "");
+
       const { data } = await supabase
         .from("profiles")
-        .select("nome, cognome, ruolo")
+        .select("nome, cognome, ruolo, foto_url")
         .eq("id", user.id)
         .single();
 
@@ -34,9 +42,12 @@ export default function ProfiloPage() {
         setNome(data.nome);
         setCognome(data.cognome);
         setRuolo(data.ruolo);
+        setFotoUrl(data.foto_url);
       }
+
+      setMessaggio("");
     }
-    caricaProfilo();
+    carica();
   }, [router]);
 
   async function salva(e: React.FormEvent) {
@@ -54,51 +65,151 @@ export default function ProfiloPage() {
       return;
     }
 
-        const { error } = await supabase.from("profiles").upsert({
+    const { error } = await supabase.from("profiles").upsert({
       id: user.id,
       nome,
       cognome,
       ruolo,
       email: user.email,
+      foto_url: fotoUrl,
     });
 
     setCaricamento(false);
     if (error) {
       setMessaggio("Errore: " + error.message);
-    } else {
-      setMessaggio("Profilo salvato.");
+      return;
     }
+
+    setMessaggio("Profilo salvato.");
   }
+
+  async function caricaFoto(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file || !utenteId) return;
+
+    setCaricamento(true);
+    setMessaggio("");
+
+    const supabase = createClient();
+    const estensione = file.name.split(".").pop() ?? "jpg";
+    const percorso = `${utenteId}/foto.${estensione}`;
+
+    const { error: erroreCaricamento } = await supabase.storage
+      .from("avatars")
+      .upload(percorso, file, { upsert: true });
+
+    if (erroreCaricamento) {
+      setCaricamento(false);
+      setMessaggio("Errore foto: " + erroreCaricamento.message);
+      return;
+    }
+
+    const { data } = supabase.storage.from("avatars").getPublicUrl(percorso);
+    const url = `${data.publicUrl}?v=${Date.now()}`;
+    setFotoUrl(url);
+
+    const { error } = await supabase
+      .from("profiles")
+      .update({ foto_url: url })
+      .eq("id", utenteId);
+
+    setCaricamento(false);
+    if (error) {
+      setMessaggio("Foto caricata, ma errore nel profilo: " + error.message);
+      return;
+    }
+
+    setMessaggio("Foto profilo aggiornata.");
+  }
+
+  async function cambiaEmail(e: React.FormEvent) {
+    e.preventDefault();
+    setCaricamento(true);
+    setMessaggio("");
+
+    const supabase = createClient();
+    const { error } = await supabase.auth.updateUser({
+      email: nuovaEmail.trim(),
+    });
+
+    setCaricamento(false);
+    if (error) {
+      setMessaggio("Errore email: " + error.message);
+      return;
+    }
+
+    setMessaggio(
+      "Ti abbiamo mandato un'email di conferma al nuovo indirizzo. Aprila per completare il cambio."
+    );
+  }
+
+  const inputClass =
+    "mt-1 w-full rounded-md border border-neutral-300 bg-white px-3 py-2";
+  const labelClass = "block text-sm font-medium";
+  const iniziali = `${nome.charAt(0)}${cognome.charAt(0)}`.toUpperCase() || "?";
 
   return (
     <main className="min-h-screen bg-neutral-50 text-neutral-900">
       <div className="mx-auto max-w-md px-6 py-20">
         <h1 className="text-3xl font-semibold">Il tuo profilo</h1>
+        <p className="mt-4 text-neutral-600">
+          Nome, ruolo e foto che gli altri vedono in Arbiter.
+        </p>
+
+        <div className="mt-8 flex items-center gap-4">
+          {fotoUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={fotoUrl}
+              alt="Foto profilo"
+              className="h-20 w-20 rounded-full object-cover"
+            />
+          ) : (
+            <div className="flex h-20 w-20 items-center justify-center rounded-full bg-neutral-900 text-xl font-semibold text-white">
+              {iniziali}
+            </div>
+          )}
+          <div>
+            <label className="cursor-pointer rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm">
+              Cambia foto
+              <input
+                type="file"
+                accept="image/*"
+                onChange={caricaFoto}
+                className="hidden"
+              />
+            </label>
+            <p className="mt-2 text-sm text-neutral-500">
+              Se non metti la foto, restano le iniziali.
+            </p>
+          </div>
+        </div>
+
         <form onSubmit={salva} className="mt-8 space-y-4">
           <div>
-            <label className="block text-sm font-medium">Nome</label>
+            <label className={labelClass}>Nome</label>
             <input
               required
               value={nome}
               onChange={(e) => setNome(e.target.value)}
-              className="mt-1 w-full rounded-md border border-neutral-300 bg-white px-3 py-2"
+              className={inputClass}
             />
           </div>
           <div>
-            <label className="block text-sm font-medium">Cognome</label>
+            <label className={labelClass}>Cognome</label>
             <input
               required
               value={cognome}
               onChange={(e) => setCognome(e.target.value)}
-              className="mt-1 w-full rounded-md border border-neutral-300 bg-white px-3 py-2"
+              className={inputClass}
             />
           </div>
           <div>
-            <label className="block text-sm font-medium">Ruolo</label>
+            <label className={labelClass}>Il tuo ruolo</label>
             <select
               value={ruolo}
               onChange={(e) => setRuolo(e.target.value)}
-              className="mt-1 w-full rounded-md border border-neutral-300 bg-white px-3 py-2"
+              className={inputClass}
             >
               <option value="arbitro">Solo arbitro</option>
               <option value="organizzatore">Solo organizzatore</option>
@@ -113,6 +224,37 @@ export default function ProfiloPage() {
             {caricamento ? "Salvataggio..." : "Salva profilo"}
           </button>
         </form>
+
+        <div className="mt-12 border-t border-neutral-200 pt-8">
+          <h2 className="text-xl font-semibold">Email</h2>
+          <p className="mt-2 text-sm text-neutral-600">
+            Email attuale: <span className="font-medium">{emailAttuale}</span>
+          </p>
+          <form onSubmit={cambiaEmail} className="mt-4 space-y-4">
+            <div>
+              <label className={labelClass}>Nuova email</label>
+              <input
+                type="email"
+                required
+                value={nuovaEmail}
+                onChange={(e) => setNuovaEmail(e.target.value)}
+                className={inputClass}
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={caricamento || nuovaEmail.trim() === emailAttuale}
+              className="w-full rounded-md border border-neutral-300 bg-white px-5 py-3 disabled:opacity-50"
+            >
+              Cambia email
+            </button>
+          </form>
+          <p className="mt-3 text-sm text-neutral-500">
+            Il cambio si completa aprendo l&apos;email di conferma che arriva
+            al nuovo indirizzo.
+          </p>
+        </div>
+
         {messaggio && <p className="mt-4 text-sm text-neutral-700">{messaggio}</p>}
         <p className="mt-6 text-sm text-neutral-600">
           <a href="/dashboard" className="underline">

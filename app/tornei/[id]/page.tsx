@@ -10,6 +10,7 @@ import {
 
 type Torneo = {
   id: string;
+  creator_id: string;
   nome: string;
   formato: string;
   turni: number;
@@ -39,10 +40,26 @@ type Partita = {
   risultato: string | null;
 };
 
+type MembroStaff = {
+  user_id: string;
+  nome: string;
+  cognome: string;
+  foto_url: string | null;
+  ruolo_torneo: string;
+  ruolo_profilo: string;
+  creatore: boolean;
+};
+
 const nomiFormato: Record<string, string> = {
   svizzero: "Sistema svizzero",
   girone: "Girone all'italiana",
   eliminazione: "Eliminazione diretta",
+};
+
+const nomiRuolo: Record<string, string> = {
+  arbitro: "Arbitro",
+  organizzatore: "Organizzatore",
+  entrambi: "Organizzatore / Arbitro",
 };
 
 const risultatiPossibili = ["1-0", "1/2-1/2", "0-1", "1-0F", "0-1F", "0-0F"];
@@ -52,12 +69,51 @@ function nomeGiocatore(giocatore?: Giocatore) {
   return `${giocatore.cognome} ${giocatore.nome}`;
 }
 
+function Avatar({
+  fotoUrl,
+  nome,
+  cognome,
+  dimensione = "h-10 w-10",
+}: {
+  fotoUrl: string | null;
+  nome: string;
+  cognome: string;
+  dimensione?: string;
+}) {
+  if (fotoUrl) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={fotoUrl}
+        alt={`Foto di ${nome} ${cognome}`}
+        className={`${dimensione} rounded-full object-cover`}
+      />
+    );
+  }
+
+  return (
+    <span
+      className={`flex ${dimensione} items-center justify-center rounded-full bg-neutral-900 text-sm font-semibold text-white`}
+    >
+      {`${nome.charAt(0)}${cognome.charAt(0)}`.toUpperCase()}
+    </span>
+  );
+}
+
 function TorneoPageInterna() {
   const router = useRouter();
   const params = useParams();
   const [torneo, setTorneo] = useState<Torneo | null>(null);
   const [giocatori, setGiocatori] = useState<Giocatore[]>([]);
   const [partite, setPartite] = useState<Partita[]>([]);
+  const [staff, setStaff] = useState<MembroStaff[]>([]);
+  const [ruoloTorneo, setRuoloTorneo] = useState<string | null>(null);
+  const [sonoCreatore, setSonoCreatore] = useState(false);
+  const [mioProfilo, setMioProfilo] = useState<{
+    nome: string;
+    cognome: string;
+    foto_url: string | null;
+  } | null>(null);
   const [messaggio, setMessaggio] = useState("Caricamento...");
 
   const [nome, setNome] = useState("");
@@ -68,6 +124,13 @@ function TorneoPageInterna() {
   const [club, setClub] = useState("");
   const [quotaPagata, setQuotaPagata] = useState(false);
   const [caricamento, setCaricamento] = useState(false);
+
+  const puoArbitrare =
+    sonoCreatore || ruoloTorneo === "arbitro" || ruoloTorneo === "entrambi";
+  const puoOrganizzare =
+    sonoCreatore ||
+    ruoloTorneo === "organizzatore" ||
+    ruoloTorneo === "entrambi";
 
   const carica = useCallback(async () => {
     const supabase = createClient();
@@ -80,9 +143,17 @@ function TorneoPageInterna() {
       return;
     }
 
+    const { data: profilo } = await supabase
+      .from("profiles")
+      .select("nome, cognome, foto_url")
+      .eq("id", user.id)
+      .single();
+
+    setMioProfilo(profilo ?? null);
+
     const { data: torneoData, error } = await supabase
       .from("tournaments")
-      .select("id, nome, formato, turni, luogo, data, stato")
+      .select("id, creator_id, nome, formato, turni, luogo, data, stato")
       .eq("id", params.id)
       .single();
 
@@ -92,7 +163,23 @@ function TorneoPageInterna() {
     }
 
     setTorneo(torneoData);
+    setSonoCreatore(torneoData.creator_id === user.id);
     setMessaggio("");
+
+    const { data: membro } = await supabase
+      .from("tournament_members")
+      .select("ruolo")
+      .eq("tournament_id", params.id)
+      .eq("user_id", user.id)
+      .single();
+
+    setRuoloTorneo(membro?.ruolo ?? null);
+
+    const { data: staffData } = await supabase.rpc("lista_staff", {
+      p_tournament_id: params.id,
+    });
+
+    setStaff(staffData ?? []);
 
     const { data: giocatoriData } = await supabase
       .from("players")
@@ -274,12 +361,34 @@ function TorneoPageInterna() {
 
   return (
     <main className="min-h-screen bg-neutral-50 text-neutral-900">
+      <header className="border-b border-neutral-200 bg-white">
+        <div className="mx-auto flex max-w-5xl items-center justify-between px-6 py-4">
+          <a href="/dashboard" className="text-lg font-semibold">
+            Arbiter
+          </a>
+          {mioProfilo && (
+            <a href="/profilo" title="Il tuo profilo">
+              <Avatar
+                fotoUrl={mioProfilo.foto_url}
+                nome={mioProfilo.nome}
+                cognome={mioProfilo.cognome}
+              />
+            </a>
+          )}
+        </div>
+      </header>
+
       <div className="mx-auto max-w-5xl px-6 py-16">
         <p className="text-sm uppercase tracking-widest text-neutral-500">
           {nomiFormato[torneo.formato] ?? torneo.formato} · {torneo.turni} turni
           {torneo.luogo ? ` · ${torneo.luogo}` : ""}
         </p>
         <h1 className="mt-3 text-4xl font-semibold">{torneo.nome}</h1>
+        {ruoloTorneo && (
+          <p className="mt-2 text-sm text-neutral-500">
+            Il tuo ruolo in questo torneo: {nomiRuolo[ruoloTorneo] ?? ruoloTorneo}
+          </p>
+        )}
         <div className="mt-6 flex flex-wrap gap-3">
           <a
             href={`/tornei/${torneo.id}/locandina`}
@@ -287,12 +396,14 @@ function TorneoPageInterna() {
           >
             Genera locandina
           </a>
-                    <a
-            href={`/tornei/${torneo.id}/invita`}
-            className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm"
-          >
-            Invita
-          </a>
+          {puoOrganizzare && (
+            <a
+              href={`/tornei/${torneo.id}/invita`}
+              className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm"
+            >
+              Invita
+            </a>
+          )}
           <a
             href="/dashboard"
             className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm"
@@ -302,6 +413,49 @@ function TorneoPageInterna() {
         </div>
 
         {messaggio && <p className="mt-4 text-sm text-neutral-700">{messaggio}</p>}
+
+        {puoOrganizzare && (
+          <details className="mt-10 rounded-lg border border-neutral-200 bg-white p-6">
+            <summary className="cursor-pointer text-xl font-semibold">
+              Staff del torneo ({staff.length})
+            </summary>
+            <div className="mt-5 space-y-3">
+              {staff.length === 0 ? (
+                <p className="text-sm text-neutral-600">
+                  Nessuno staff ancora. Invita arbitri e organizzatori.
+                </p>
+              ) : (
+                staff.map((membro) => (
+                  <div
+                    key={membro.user_id}
+                    className="flex items-center justify-between gap-3 rounded-md border border-neutral-100 p-3"
+                  >
+                    <div className="flex items-center gap-3">
+                      <Avatar
+                        fotoUrl={membro.foto_url}
+                        nome={membro.nome}
+                        cognome={membro.cognome}
+                        dimensione="h-11 w-11"
+                      />
+                      <div>
+                        <p className="font-medium">
+                          {membro.nome} {membro.cognome}
+                          {membro.creatore ? " · Creatore" : ""}
+                        </p>
+                        <p className="text-sm text-neutral-500">
+                          Profilo: {nomiRuolo[membro.ruolo_profilo] ?? membro.ruolo_profilo}
+                        </p>
+                      </div>
+                    </div>
+                    <span className="rounded-full bg-neutral-100 px-3 py-1 text-sm font-medium">
+                      {nomiRuolo[membro.ruolo_torneo] ?? membro.ruolo_torneo}
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+          </details>
+        )}
 
         <section id="classifica" className="mt-14">
           <h2 className="text-2xl font-semibold">Classifica</h2>
@@ -352,7 +506,7 @@ function TorneoPageInterna() {
               >
                 {testoPulsanteTurno}
               </a>
-            ) : (
+            ) : puoArbitrare ? (
               <button
                 onClick={generaTurno}
                 disabled={risultatiMancanti}
@@ -360,14 +514,22 @@ function TorneoPageInterna() {
               >
                 {testoPulsanteTurno}
               </button>
+            ) : (
+              <span className="rounded-md border border-neutral-300 bg-white px-5 py-3 text-sm text-neutral-600">
+                {risultatiMancanti
+                  ? `Turno ${turnoCorrente} in corso`
+                  : "In attesa dell'arbitro"}
+              </span>
             )}
           </div>
 
           <div className="mt-6 space-y-3">
             {partiteTurnoCorrente.length === 0 ? (
               <p className="text-neutral-600">
-                Nessun turno generato ancora. Aggiungi i giocatori e genera il
-                Turno 1.
+                Nessun turno generato ancora.
+                {puoArbitrare
+                  ? " Aggiungi i giocatori e genera il Turno 1."
+                  : " L'arbitro deve generare il Turno 1."}
               </p>
             ) : (
               partiteTurnoCorrente.map((partita) => (
@@ -393,7 +555,7 @@ function TorneoPageInterna() {
                   </p>
                   {partita.risultato === "bye" ? (
                     <span className="text-sm text-neutral-600">1 punto</span>
-                  ) : (
+                  ) : puoArbitrare ? (
                     <select
                       value={partita.risultato ?? ""}
                       onChange={(e) => salvaRisultato(partita, e.target.value)}
@@ -406,6 +568,10 @@ function TorneoPageInterna() {
                         </option>
                       ))}
                     </select>
+                  ) : (
+                    <span className="text-sm font-medium text-neutral-700">
+                      {partita.risultato ?? "Da giocare"}
+                    </span>
                   )}
                 </div>
               ))
@@ -418,80 +584,87 @@ function TorneoPageInterna() {
             Giocatori ({giocatori.length})
           </h2>
 
-          <form
-            onSubmit={aggiungi}
-            className="mt-6 grid gap-4 rounded-lg border border-neutral-200 bg-white p-6 sm:grid-cols-2"
-          >
-            <div>
-              <label className={labelClass}>Nome</label>
-              <input
-                required
-                value={nome}
-                onChange={(e) => setNome(e.target.value)}
-                className={inputClass}
-              />
-            </div>
-            <div>
-              <label className={labelClass}>Cognome</label>
-              <input
-                required
-                value={cognome}
-                onChange={(e) => setCognome(e.target.value)}
-                className={inputClass}
-              />
-            </div>
-            <div>
-              <label className={labelClass}>Elo</label>
-              <input
-                type="number"
-                value={elo}
-                onChange={(e) => setElo(e.target.value)}
-                placeholder="1600"
-                className={inputClass}
-              />
-            </div>
-            <div>
-              <label className={labelClass}>Titolo</label>
-              <input
-                value={titolo}
-                onChange={(e) => setTitolo(e.target.value)}
-                placeholder="CM, FM, IM..."
-                className={inputClass}
-              />
-            </div>
-            <div>
-              <label className={labelClass}>Categoria</label>
-              <input
-                value={categoria}
-                onChange={(e) => setCategoria(e.target.value)}
-                placeholder="U16, Over 65..."
-                className={inputClass}
-              />
-            </div>
-            <div>
-              <label className={labelClass}>Club</label>
-              <input
-                value={club}
-                onChange={(e) => setClub(e.target.value)}
-                className={inputClass}
-              />
-            </div>
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={quotaPagata}
-                onChange={(e) => setQuotaPagata(e.target.checked)}
-              />
-              Quota pagata
-            </label>
-            <button
-              type="submit"
-              disabled={caricamento}
-              className="rounded-md bg-neutral-900 px-5 py-3 text-white disabled:opacity-50"
+          {puoOrganizzare ? (
+            <form
+              onSubmit={aggiungi}
+              className="mt-6 grid gap-4 rounded-lg border border-neutral-200 bg-white p-6 sm:grid-cols-2"
             >
-              {caricamento ? "Aggiunta..." : "Aggiungi giocatore"}
-            </button>
-          </form>
+              <div>
+                <label className={labelClass}>Nome</label>
+                <input
+                  required
+                  value={nome}
+                  onChange={(e) => setNome(e.target.value)}
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className={labelClass}>Cognome</label>
+                <input
+                  required
+                  value={cognome}
+                  onChange={(e) => setCognome(e.target.value)}
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className={labelClass}>Elo</label>
+                <input
+                  type="number"
+                  value={elo}
+                  onChange={(e) => setElo(e.target.value)}
+                  placeholder="1600"
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className={labelClass}>Titolo</label>
+                <input
+                  value={titolo}
+                  onChange={(e) => setTitolo(e.target.value)}
+                  placeholder="CM, FM, IM..."
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className={labelClass}>Categoria</label>
+                <input
+                  value={categoria}
+                  onChange={(e) => setCategoria(e.target.value)}
+                  placeholder="U16, Over 65..."
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className={labelClass}>Club</label>
+                <input
+                  value={club}
+                  onChange={(e) => setClub(e.target.value)}
+                  className={inputClass}
+                />
+              </div>
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={quotaPagata}
+                  onChange={(e) => setQuotaPagata(e.target.checked)}
+                />
+                Quota pagata
+              </label>
+              <button
+                type="submit"
+                disabled={caricamento}
+                className="rounded-md bg-neutral-900 px-5 py-3 text-white disabled:opacity-50"
+              >
+                {caricamento ? "Aggiunta..." : "Aggiungi giocatore"}
+              </button>
+            </form>
+          ) : (
+            <p className="mt-4 text-sm text-neutral-600">
+              Come arbitro puoi vedere i giocatori, ma non aggiungerli o
+              modificarli.
+            </p>
+          )}
 
           <div className="mt-8 space-y-3">
             {giocatori.length === 0 ? (
@@ -511,24 +684,27 @@ function TorneoPageInterna() {
                       {giocatore.elo ? `Elo ${giocatore.elo}` : "Senza Elo"}
                       {giocatore.categoria ? ` · ${giocatore.categoria}` : ""}
                       {giocatore.club ? ` · ${giocatore.club}` : ""}
+                      {giocatore.quota_pagata ? " · Quota pagata ✓" : ""}
                     </p>
                   </div>
-                  <div className="flex gap-2">
-                    <button
-                      onClick={() => cambiaQuota(giocatore)}
-                      className="rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm"
-                    >
-                      {giocatore.quota_pagata
-                        ? "Quota pagata ✓"
-                        : "Quota da pagare"}
-                    </button>
-                    <button
-                      onClick={() => eliminaGiocatore(giocatore.id)}
-                      className="rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm"
-                    >
-                      Elimina
-                    </button>
-                  </div>
+                  {puoOrganizzare && (
+                    <div className="flex gap-2">
+                      <button
+                        onClick={() => cambiaQuota(giocatore)}
+                        className="rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm"
+                      >
+                        {giocatore.quota_pagata
+                          ? "Quota pagata ✓"
+                          : "Quota da pagare"}
+                      </button>
+                      <button
+                        onClick={() => eliminaGiocatore(giocatore.id)}
+                        className="rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm"
+                      >
+                        Elimina
+                      </button>
+                    </div>
+                  )}
                 </div>
               ))
             )}

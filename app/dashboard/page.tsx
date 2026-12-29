@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/client";
 
 type Torneo = {
   id: string;
+  creator_id: string;
   nome: string;
   formato: string;
   turni: number;
@@ -30,14 +31,32 @@ const nomiStato: Record<string, string> = {
 
 export default function DashboardPage() {
   const router = useRouter();
+  const [utenteId, setUtenteId] = useState<string | null>(null);
   const [email, setEmail] = useState<string | null>(null);
   const [iniziali, setIniziali] = useState("?");
+  const [fotoUrl, setFotoUrl] = useState<string | null>(null);
+  const [ruoloProfilo, setRuoloProfilo] = useState<string | null>(null);
   const [tornei, setTornei] = useState<Torneo[]>([]);
   const [ricerca, setRicerca] = useState("");
   const [filtroFormato, setFiltroFormato] = useState("tutti");
   const [filtroStato, setFiltroStato] = useState("tutti");
   const [ordinamento, setOrdinamento] = useState("recenti");
   const [caricamento, setCaricamento] = useState(true);
+  const [messaggio, setMessaggio] = useState("");
+
+  const puoCreareTornei =
+    ruoloProfilo === "organizzatore" || ruoloProfilo === "entrambi";
+
+  async function caricaTornei() {
+    const supabase = createClient();
+    const { data } = await supabase
+      .from("tournaments")
+      .select("id, creator_id, nome, formato, turni, luogo, data, stato, created_at")
+      .order("created_at", { ascending: false });
+
+    setTornei(data ?? []);
+    setCaricamento(false);
+  }
 
   useEffect(() => {
     async function carica() {
@@ -51,11 +70,12 @@ export default function DashboardPage() {
         return;
       }
 
+      setUtenteId(user.id);
       setEmail(user.email ?? null);
 
       const { data: profilo } = await supabase
         .from("profiles")
-        .select("nome, cognome")
+        .select("nome, cognome, ruolo, foto_url")
         .eq("id", user.id)
         .single();
 
@@ -63,17 +83,13 @@ export default function DashboardPage() {
         setIniziali(
           `${profilo.nome.charAt(0)}${profilo.cognome.charAt(0)}`.toUpperCase()
         );
+        setFotoUrl(profilo.foto_url);
+        setRuoloProfilo(profilo.ruolo);
       } else if (user.email) {
         setIniziali(user.email.charAt(0).toUpperCase());
       }
 
-      const { data } = await supabase
-        .from("tournaments")
-        .select("id, nome, formato, turni, luogo, data, stato, created_at")
-        .order("created_at", { ascending: false });
-
-      setTornei(data ?? []);
-      setCaricamento(false);
+      caricaTornei();
     }
     carica();
   }, [router]);
@@ -111,6 +127,27 @@ export default function DashboardPage() {
     });
   }, [tornei, ricerca, filtroFormato, filtroStato, ordinamento]);
 
+  async function eliminaTorneo(torneo: Torneo) {
+    const conferma = window.confirm(
+      `Eliminare davvero il torneo "${torneo.nome}"?\n\nVerranno cancellati anche giocatori, partite e inviti di questo torneo. Non si può annullare.`
+    );
+    if (!conferma) return;
+
+    const supabase = createClient();
+    const { error } = await supabase
+      .from("tournaments")
+      .delete()
+      .eq("id", torneo.id);
+
+    if (error) {
+      setMessaggio("Errore: " + error.message);
+      return;
+    }
+
+    setMessaggio(`Torneo "${torneo.nome}" eliminato.`);
+    caricaTornei();
+  }
+
   async function esci() {
     const supabase = createClient();
     await supabase.auth.signOut();
@@ -126,12 +163,19 @@ export default function DashboardPage() {
       <header className="border-b border-neutral-200 bg-white">
         <div className="mx-auto flex max-w-5xl items-center justify-between px-6 py-4">
           <span className="text-lg font-semibold">Arbiter</span>
-          <a
-            href="/profilo"
-            title="Il tuo profilo"
-            className="flex h-10 w-10 items-center justify-center rounded-full bg-neutral-900 text-sm font-semibold text-white"
-          >
-            {iniziali}
+          <a href="/profilo" title="Il tuo profilo">
+            {fotoUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={fotoUrl}
+                alt="Foto profilo"
+                className="h-10 w-10 rounded-full object-cover"
+              />
+            ) : (
+              <span className="flex h-10 w-10 items-center justify-center rounded-full bg-neutral-900 text-sm font-semibold text-white">
+                {iniziali}
+              </span>
+            )}
           </a>
         </div>
       </header>
@@ -142,16 +186,30 @@ export default function DashboardPage() {
         </p>
         <div className="mt-3 flex flex-wrap items-center justify-between gap-4">
           <h1 className="text-4xl font-semibold">I tuoi tornei</h1>
-          <a
-            href="/nuovo-torneo"
-            className="rounded-md bg-neutral-900 px-5 py-3 text-white"
-          >
-            Nuovo torneo
-          </a>
+          {puoCreareTornei ? (
+            <a
+              href="/nuovo-torneo"
+              className="rounded-md bg-neutral-900 px-5 py-3 text-white"
+            >
+              Nuovo torneo
+            </a>
+          ) : (
+            <span className="rounded-md border border-neutral-300 bg-white px-5 py-3 text-sm text-neutral-600">
+              Come solo arbitro non puoi creare tornei
+            </span>
+          )}
         </div>
         <p className="mt-4 text-neutral-600">
           {email ? `Sei dentro come ${email}.` : "Caricamento..."}
         </p>
+        {ruoloProfilo === "arbitro" && (
+          <p className="mt-2 text-sm text-neutral-600">
+            Sei registrato come solo arbitro: puoi essere invitato nei tornei
+            degli altri. Per crearne uno tuo, cambia il ruolo nel profilo in
+            Arbitro e organizzatore.
+          </p>
+        )}
+        {messaggio && <p className="mt-3 text-sm text-neutral-700">{messaggio}</p>}
 
         <div className="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <input
@@ -193,7 +251,7 @@ export default function DashboardPage() {
           </select>
         </div>
 
-                {ricerca.trim() && (
+        {ricerca.trim() && (
           <p className="mt-4 text-sm text-neutral-500">
             {torneiFiltrati.length} tornei trovati
           </p>
@@ -205,7 +263,10 @@ export default function DashboardPage() {
           ) : tornei.length === 0 ? (
             <div className="rounded-lg border border-neutral-200 bg-white p-6">
               <p className="text-neutral-600">
-                Nessun torneo ancora. Crea il primo con il pulsante Nuovo torneo.
+                Nessun torneo ancora.
+                {puoCreareTornei
+                  ? " Crea il primo con il pulsante Nuovo torneo."
+                  : " Quando un organizzatore ti inviterà, il torneo apparirà qui."}
               </p>
             </div>
           ) : torneiFiltrati.length === 0 ? (
@@ -234,12 +295,22 @@ export default function DashboardPage() {
                     Stato: {nomiStato[torneo.stato] ?? torneo.stato}
                   </p>
                 </a>
-                <a
-                  href={`/tornei/${torneo.id}/locandina`}
-                  className="mt-4 inline-block rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm"
-                >
-                  Genera locandina
-                </a>
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <a
+                    href={`/tornei/${torneo.id}/locandina`}
+                    className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm"
+                  >
+                    Genera locandina
+                  </a>
+                  {utenteId === torneo.creator_id && (
+                    <button
+                      onClick={() => eliminaTorneo(torneo)}
+                      className="rounded-md border border-red-300 bg-white px-4 py-2 text-sm text-red-700"
+                    >
+                      Elimina torneo
+                    </button>
+                  )}
+                </div>
               </div>
             ))
           )}
