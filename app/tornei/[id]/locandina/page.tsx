@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 
@@ -37,7 +37,7 @@ function dataItaliana(data: string | null) {
   });
 }
 
-export default function LocandinaPage() {
+function LocandinaPageInterna() {
   const router = useRouter();
   const params = useParams();
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -124,7 +124,8 @@ export default function LocandinaPage() {
 
     const righe: string[] = [];
     const dataTesto = dataItaliana(torneo.data);
-    if (dataTesto) righe.push(dataTesto + (torneo.ora ? ` · ore ${torneo.ora}` : ""));
+    if (dataTesto)
+      righe.push(dataTesto + (torneo.ora ? ` · ore ${torneo.ora}` : ""));
     if (torneo.luogo) righe.push(torneo.luogo);
     righe.push(
       `${nomiFormato[torneo.formato] ?? torneo.formato} · ${torneo.turni} turni`
@@ -153,7 +154,9 @@ export default function LocandinaPage() {
     const canvas = canvasRef.current;
     if (!canvas || !torneo) return;
     const link = document.createElement("a");
-    link.download = `locandina-${torneo.nome.toLowerCase().replaceAll(" ", "-")}.png`;
+    link.download = `locandina-${torneo.nome
+      .toLowerCase()
+      .replaceAll(" ", "-")}.png`;
     link.href = canvas.toDataURL("image/png");
     link.click();
   }
@@ -186,5 +189,13 @@ export default function LocandinaPage() {
         </p>
       </div>
     </main>
+  );
+}
+
+export default function LocandinaPage() {
+  return (
+    <Suspense fallback={<p className="p-10">Caricamento...</p>}>
+      <LocandinaPageInterna />
+    </Suspense>
   );
 }

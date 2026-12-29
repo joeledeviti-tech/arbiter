@@ -1,0 +1,542 @@
+"use client";
+
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { useParams, useRouter } from "next/navigation";
+import { createClient } from "@/lib/supabase/client";
+import {
+  calcolaClassifica,
+  generaAccoppiamentiSvizzero,
+} from "@/lib/svizzero";
+
+type Torneo = {
+  id: string;
+  nome: string;
+  formato: string;
+  turni: number;
+  luogo: string | null;
+  data: string | null;
+  stato: string;
+};
+
+type Giocatore = {
+  id: string;
+  nome: string;
+  cognome: string;
+  elo: number | null;
+  titolo: string | null;
+  categoria: string | null;
+  club: string | null;
+  quota_pagata: boolean;
+  ritirato: boolean;
+};
+
+type Partita = {
+  id: string;
+  turno: number;
+  scacchiera: number;
+  bianco_id: string | null;
+  nero_id: string | null;
+  risultato: string | null;
+};
+
+const nomiFormato: Record<string, string> = {
+  svizzero: "Sistema svizzero",
+  girone: "Girone all'italiana",
+  eliminazione: "Eliminazione diretta",
+};
+
+const risultatiPossibili = ["1-0", "1/2-1/2", "0-1", "1-0F", "0-1F", "0-0F"];
+
+function nomeGiocatore(giocatore?: Giocatore) {
+  if (!giocatore) return "—";
+  return `${giocatore.cognome} ${giocatore.nome}`;
+}
+
+function TorneoPageInterna() {
+  const router = useRouter();
+  const params = useParams();
+  const [torneo, setTorneo] = useState<Torneo | null>(null);
+  const [giocatori, setGiocatori] = useState<Giocatore[]>([]);
+  const [partite, setPartite] = useState<Partita[]>([]);
+  const [messaggio, setMessaggio] = useState("Caricamento...");
+
+  const [nome, setNome] = useState("");
+  const [cognome, setCognome] = useState("");
+  const [elo, setElo] = useState("");
+  const [titolo, setTitolo] = useState("");
+  const [categoria, setCategoria] = useState("");
+  const [club, setClub] = useState("");
+  const [quotaPagata, setQuotaPagata] = useState(false);
+  const [caricamento, setCaricamento] = useState(false);
+
+  const carica = useCallback(async () => {
+    const supabase = createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+
+    if (!user) {
+      router.push("/login");
+      return;
+    }
+
+    const { data: torneoData, error } = await supabase
+      .from("tournaments")
+      .select("id, nome, formato, turni, luogo, data, stato")
+      .eq("id", params.id)
+      .single();
+
+    if (error || !torneoData) {
+      setMessaggio("Torneo non trovato.");
+      return;
+    }
+
+    setTorneo(torneoData);
+    setMessaggio("");
+
+    const { data: giocatoriData } = await supabase
+      .from("players")
+      .select("*")
+      .eq("tournament_id", params.id)
+      .order("elo", { ascending: false, nullsFirst: false })
+      .order("cognome", { ascending: true });
+
+    setGiocatori(giocatoriData ?? []);
+
+    const { data: partiteData } = await supabase
+      .from("matches")
+      .select("*")
+      .eq("tournament_id", params.id)
+      .order("turno", { ascending: true })
+      .order("scacchiera", { ascending: true });
+
+    setPartite(partiteData ?? []);
+  }, [params.id, router]);
+
+  useEffect(() => {
+    carica();
+  }, [carica]);
+
+  const giocatoriPerId = useMemo(() => {
+    return new Map(giocatori.map((g) => [g.id, g]));
+  }, [giocatori]);
+
+  const classifica = useMemo(() => {
+    return calcolaClassifica(giocatori, partite);
+  }, [giocatori, partite]);
+
+  const turnoCorrente = useMemo(() => {
+    if (partite.length === 0) return 0;
+    return Math.max(...partite.map((p) => p.turno));
+  }, [partite]);
+
+  const partiteTurnoCorrente = partite.filter(
+    (p) => p.turno === turnoCorrente
+  );
+  const risultatiMancanti = partiteTurnoCorrente.some((p) => !p.risultato);
+  const torneoFinito =
+    torneo !== null && turnoCorrente >= torneo.turni && !risultatiMancanti;
+
+  async function aggiungi(e: React.FormEvent) {
+    e.preventDefault();
+    setCaricamento(true);
+    setMessaggio("");
+
+    const supabase = createClient();
+    const { error } = await supabase.from("players").insert({
+      tournament_id: params.id,
+      nome,
+      cognome,
+      elo: elo ? Number(elo) : null,
+      titolo: titolo || null,
+      categoria: categoria || null,
+      club: club || null,
+      quota_pagata: quotaPagata,
+    });
+
+    setCaricamento(false);
+    if (error) {
+      setMessaggio("Errore: " + error.message);
+      return;
+    }
+
+    setNome("");
+    setCognome("");
+    setElo("");
+    setTitolo("");
+    setCategoria("");
+    setClub("");
+    setQuotaPagata(false);
+    carica();
+  }
+
+  async function eliminaGiocatore(id: string) {
+    const supabase = createClient();
+    await supabase.from("players").delete().eq("id", id);
+    carica();
+  }
+
+  async function cambiaQuota(giocatore: Giocatore) {
+    const supabase = createClient();
+    await supabase
+      .from("players")
+      .update({ quota_pagata: !giocatore.quota_pagata })
+      .eq("id", giocatore.id);
+    carica();
+  }
+
+  async function generaTurno() {
+    if (!torneo) return;
+
+    if (giocatori.filter((g) => !g.ritirato).length < 2) {
+      setMessaggio("Servono almeno 2 giocatori per generare un turno.");
+      return;
+    }
+
+    if (risultatiMancanti) {
+      setMessaggio("Inserisci tutti i risultati del turno corrente prima.");
+      return;
+    }
+
+    const prossimoTurno = turnoCorrente + 1;
+    if (prossimoTurno > torneo.turni) {
+      setMessaggio("I turni sono finiti.");
+      return;
+    }
+
+    const accoppiamenti = generaAccoppiamentiSvizzero(
+      giocatori,
+      partite,
+      prossimoTurno
+    );
+
+    const supabase = createClient();
+    const { error } = await supabase.from("matches").insert(
+      accoppiamenti.map((accoppiamento, indice) => ({
+        tournament_id: torneo.id,
+        turno: prossimoTurno,
+        scacchiera: indice + 1,
+        bianco_id: accoppiamento.bianco_id,
+        nero_id: accoppiamento.nero_id,
+        risultato: accoppiamento.risultato,
+      }))
+    );
+
+    if (error) {
+      setMessaggio("Errore: " + error.message);
+      return;
+    }
+
+    await supabase
+      .from("tournaments")
+      .update({ stato: "in_corso" })
+      .eq("id", torneo.id);
+
+    carica();
+  }
+
+  async function salvaRisultato(partita: Partita, risultato: string) {
+    const supabase = createClient();
+    const { error } = await supabase
+      .from("matches")
+      .update({ risultato: risultato || null })
+      .eq("id", partita.id);
+
+    if (error) {
+      setMessaggio("Errore: " + error.message);
+      return;
+    }
+
+    carica();
+  }
+
+  const inputClass =
+    "mt-1 w-full rounded-md border border-neutral-300 bg-white px-3 py-2";
+  const labelClass = "block text-sm font-medium";
+
+  if (!torneo) {
+    return (
+      <main className="min-h-screen bg-neutral-50 text-neutral-900">
+        <div className="mx-auto max-w-3xl px-6 py-20">
+          <p className="text-neutral-600">{messaggio}</p>
+        </div>
+      </main>
+    );
+  }
+
+  const testoPulsanteTurno = torneoFinito
+    ? "Turni finiti · Vai alla classifica finale"
+    : risultatiMancanti
+      ? `Turno ${turnoCorrente} in corso`
+      : turnoCorrente === 0
+        ? "Genera Turno 1"
+        : `Genera Turno ${turnoCorrente + 1}`;
+
+  return (
+    <main className="min-h-screen bg-neutral-50 text-neutral-900">
+      <div className="mx-auto max-w-5xl px-6 py-16">
+        <p className="text-sm uppercase tracking-widest text-neutral-500">
+          {nomiFormato[torneo.formato] ?? torneo.formato} · {torneo.turni} turni
+          {torneo.luogo ? ` · ${torneo.luogo}` : ""}
+        </p>
+        <h1 className="mt-3 text-4xl font-semibold">{torneo.nome}</h1>
+        <div className="mt-6 flex flex-wrap gap-3">
+          <a
+            href={`/tornei/${torneo.id}/locandina`}
+            className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm"
+          >
+            Genera locandina
+          </a>
+          <a
+            href="/dashboard"
+            className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm"
+          >
+            Torna ai tuoi tornei
+          </a>
+        </div>
+
+        {messaggio && <p className="mt-4 text-sm text-neutral-700">{messaggio}</p>}
+
+        <section id="classifica" className="mt-14">
+          <h2 className="text-2xl font-semibold">Classifica</h2>
+          <div className="mt-6 overflow-x-auto rounded-lg border border-neutral-200 bg-white">
+            <table className="w-full text-left text-sm">
+              <thead className="border-b border-neutral-200 text-neutral-500">
+                <tr>
+                  <th className="px-4 py-3">#</th>
+                  <th className="px-4 py-3">Giocatore</th>
+                  <th className="px-4 py-3">Elo</th>
+                  <th className="px-4 py-3">Punti</th>
+                  <th className="px-4 py-3">Buchholz</th>
+                  <th className="px-4 py-3">Vittorie</th>
+                </tr>
+              </thead>
+              <tbody>
+                {classifica.map((riga, indice) => (
+                  <tr
+                    key={riga.giocatore.id}
+                    className="border-b border-neutral-100 last:border-0"
+                  >
+                    <td className="px-4 py-3">{indice + 1}</td>
+                    <td className="px-4 py-3 font-medium">
+                      {riga.giocatore.cognome} {riga.giocatore.nome}
+                    </td>
+                    <td className="px-4 py-3">{riga.giocatore.elo ?? "—"}</td>
+                    <td className="px-4 py-3 font-semibold">{riga.punti}</td>
+                    <td className="px-4 py-3">{riga.buchholz}</td>
+                    <td className="px-4 py-3">{riga.vittorie}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section className="mt-14">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <h2 className="text-2xl font-semibold">
+              {turnoCorrente === 0
+                ? "Accoppiamenti"
+                : `Turno ${turnoCorrente} di ${torneo.turni}`}
+            </h2>
+            {torneoFinito ? (
+              <a
+                href="#classifica"
+                className="rounded-md bg-neutral-900 px-5 py-3 text-white"
+              >
+                {testoPulsanteTurno}
+              </a>
+            ) : (
+              <button
+                onClick={generaTurno}
+                disabled={risultatiMancanti}
+                className="rounded-md bg-neutral-900 px-5 py-3 text-white disabled:opacity-50"
+              >
+                {testoPulsanteTurno}
+              </button>
+            )}
+          </div>
+
+          <div className="mt-6 space-y-3">
+            {partiteTurnoCorrente.length === 0 ? (
+              <p className="text-neutral-600">
+                Nessun turno generato ancora. Aggiungi i giocatori e genera il
+                Turno 1.
+              </p>
+            ) : (
+              partiteTurnoCorrente.map((partita) => (
+                <div
+                  key={partita.id}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-neutral-200 bg-white p-4"
+                >
+                  <p className="font-medium">
+                    Scacchiera {partita.scacchiera}:{" "}
+                    {nomeGiocatore(
+                      partita.bianco_id
+                        ? giocatoriPerId.get(partita.bianco_id)
+                        : undefined
+                    )}{" "}
+                    —{" "}
+                    {partita.risultato === "bye"
+                      ? "Bye"
+                      : nomeGiocatore(
+                          partita.nero_id
+                            ? giocatoriPerId.get(partita.nero_id)
+                            : undefined
+                        )}
+                  </p>
+                  {partita.risultato === "bye" ? (
+                    <span className="text-sm text-neutral-600">1 punto</span>
+                  ) : (
+                    <select
+                      value={partita.risultato ?? ""}
+                      onChange={(e) => salvaRisultato(partita, e.target.value)}
+                      className="rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm"
+                    >
+                      <option value="">Risultato</option>
+                      {risultatiPossibili.map((risultato) => (
+                        <option key={risultato} value={risultato}>
+                          {risultato}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
+        </section>
+
+        <section className="mt-14">
+          <h2 className="text-2xl font-semibold">
+            Giocatori ({giocatori.length})
+          </h2>
+
+          <form
+            onSubmit={aggiungi}
+            className="mt-6 grid gap-4 rounded-lg border border-neutral-200 bg-white p-6 sm:grid-cols-2"
+          >
+            <div>
+              <label className={labelClass}>Nome</label>
+              <input
+                required
+                value={nome}
+                onChange={(e) => setNome(e.target.value)}
+                className={inputClass}
+              />
+            </div>
+            <div>
+              <label className={labelClass}>Cognome</label>
+              <input
+                required
+                value={cognome}
+                onChange={(e) => setCognome(e.target.value)}
+                className={inputClass}
+              />
+            </div>
+            <div>
+              <label className={labelClass}>Elo</label>
+              <input
+                type="number"
+                value={elo}
+                onChange={(e) => setElo(e.target.value)}
+                placeholder="1600"
+                className={inputClass}
+              />
+            </div>
+            <div>
+              <label className={labelClass}>Titolo</label>
+              <input
+                value={titolo}
+                onChange={(e) => setTitolo(e.target.value)}
+                placeholder="CM, FM, IM..."
+                className={inputClass}
+              />
+            </div>
+            <div>
+              <label className={labelClass}>Categoria</label>
+              <input
+                value={categoria}
+                onChange={(e) => setCategoria(e.target.value)}
+                placeholder="U16, Over 65..."
+                className={inputClass}
+              />
+            </div>
+            <div>
+              <label className={labelClass}>Club</label>
+              <input
+                value={club}
+                onChange={(e) => setClub(e.target.value)}
+                className={inputClass}
+              />
+            </div>
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={quotaPagata}
+                onChange={(e) => setQuotaPagata(e.target.checked)}
+              />
+              Quota pagata
+            </label>
+            <button
+              type="submit"
+              disabled={caricamento}
+              className="rounded-md bg-neutral-900 px-5 py-3 text-white disabled:opacity-50"
+            >
+              {caricamento ? "Aggiunta..." : "Aggiungi giocatore"}
+            </button>
+          </form>
+
+          <div className="mt-8 space-y-3">
+            {giocatori.length === 0 ? (
+              <p className="text-neutral-600">Nessun giocatore ancora.</p>
+            ) : (
+              giocatori.map((giocatore, indice) => (
+                <div
+                  key={giocatore.id}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-neutral-200 bg-white p-4"
+                >
+                  <div>
+                    <p className="font-medium">
+                      {indice + 1}. {giocatore.cognome} {giocatore.nome}
+                      {giocatore.titolo ? ` (${giocatore.titolo})` : ""}
+                    </p>
+                    <p className="text-sm text-neutral-600">
+                      {giocatore.elo ? `Elo ${giocatore.elo}` : "Senza Elo"}
+                      {giocatore.categoria ? ` · ${giocatore.categoria}` : ""}
+                      {giocatore.club ? ` · ${giocatore.club}` : ""}
+                    </p>
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => cambiaQuota(giocatore)}
+                      className="rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm"
+                    >
+                      {giocatore.quota_pagata
+                        ? "Quota pagata ✓"
+                        : "Quota da pagare"}
+                    </button>
+                    <button
+                      onClick={() => eliminaGiocatore(giocatore.id)}
+                      className="rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm"
+                    >
+                      Elimina
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </section>
+      </div>
+    </main>
+  );
+}
+
+export default function TorneoPage() {
+  return (
+    <Suspense fallback={<p className="p-10">Caricamento...</p>}>
+      <TorneoPageInterna />
+    </Suspense>
+  );
+}
