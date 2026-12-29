@@ -7,9 +7,10 @@ import { createClient } from "@/lib/supabase/client";
 export default function DashboardPage() {
   const router = useRouter();
   const [email, setEmail] = useState<string | null>(null);
+  const [iniziali, setIniziali] = useState("?");
 
   useEffect(() => {
-    async function controllaUtente() {
+    async function carica() {
       const supabase = createClient();
       const {
         data: { user },
@@ -17,11 +18,26 @@ export default function DashboardPage() {
 
       if (!user) {
         router.push("/login");
-      } else {
-        setEmail(user.email ?? null);
+        return;
+      }
+
+      setEmail(user.email ?? null);
+
+      const { data } = await supabase
+        .from("profiles")
+        .select("nome, cognome")
+        .eq("id", user.id)
+        .single();
+
+      if (data) {
+        setIniziali(
+          `${data.nome.charAt(0)}${data.cognome.charAt(0)}`.toUpperCase()
+        );
+      } else if (user.email) {
+        setIniziali(user.email.charAt(0).toUpperCase());
       }
     }
-    controllaUtente();
+    carica();
   }, [router]);
 
   async function esci() {
@@ -33,7 +49,20 @@ export default function DashboardPage() {
 
   return (
     <main className="min-h-screen bg-neutral-50 text-neutral-900">
-      <div className="mx-auto max-w-3xl px-6 py-20">
+      <header className="border-b border-neutral-200 bg-white">
+        <div className="mx-auto flex max-w-5xl items-center justify-between px-6 py-4">
+          <span className="text-lg font-semibold">Arbiter</span>
+          <a
+            href="/profilo"
+            title="Il tuo profilo"
+            className="flex h-10 w-10 items-center justify-center rounded-full bg-neutral-900 text-sm font-semibold text-white"
+          >
+            {iniziali}
+          </a>
+        </div>
+      </header>
+
+      <div className="mx-auto max-w-5xl px-6 py-16">
         <p className="text-sm uppercase tracking-widest text-neutral-500">
           Area personale
         </p>
