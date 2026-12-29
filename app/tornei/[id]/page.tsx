@@ -7,6 +7,7 @@ import {
   calcolaClassifica,
   generaAccoppiamentiSvizzero,
 } from "@/lib/svizzero";
+import { generaAccoppiamentiGirone } from "@/lib/girone";
 
 type Torneo = {
   id: string;
@@ -110,6 +111,7 @@ function TorneoPageInterna() {
   const [staff, setStaff] = useState<MembroStaff[]>([]);
   const [ruoloTorneo, setRuoloTorneo] = useState<string | null>(null);
   const [sonoCreatore, setSonoCreatore] = useState(false);
+  const [turnoVisto, setTurnoVisto] = useState<number | null>(null);
   const [mioProfilo, setMioProfilo] = useState<{
     nome: string;
     cognome: string;
@@ -120,6 +122,8 @@ function TorneoPageInterna() {
     useState<MembroStaff | null>(null);
   const [giocatoreDaEliminare, setGiocatoreDaEliminare] =
     useState<Giocatore | null>(null);
+  const [annullaTorneoAperto, setAnnullaTorneoAperto] = useState(false);
+  const [eliminaTurnoAperto, setEliminaTurnoAperto] = useState(false);
 
   const [nome, setNome] = useState("");
   const [cognome, setCognome] = useState("");
@@ -238,17 +242,23 @@ function TorneoPageInterna() {
     return calcolaClassifica(giocatori, partite);
   }, [giocatori, partite]);
 
-  const turnoCorrente = useMemo(() => {
+  const ultimoTurno = useMemo(() => {
     if (partite.length === 0) return 0;
     return Math.max(...partite.map((p) => p.turno));
   }, [partite]);
 
-  const partiteTurnoCorrente = partite.filter(
-    (p) => p.turno === turnoCorrente
+  const turnoMostrato =
+    turnoVisto === null
+      ? ultimoTurno
+      : Math.min(Math.max(turnoVisto, 1), Math.max(ultimoTurno, 1));
+
+  const partiteTurnoMostrato = partite.filter(
+    (p) => p.turno === turnoMostrato
   );
-  const risultatiMancanti = partiteTurnoCorrente.some((p) => !p.risultato);
+  const partiteUltimoTurno = partite.filter((p) => p.turno === ultimoTurno);
+  const risultatiMancanti = partiteUltimoTurno.some((p) => !p.risultato);
   const torneoFinito =
-    torneo !== null && turnoCorrente >= torneo.turni && !risultatiMancanti;
+    torneo !== null && ultimoTurno >= torneo.turni && !risultatiMancanti;
 
   async function confermaRimuoviDalloStaff() {
     if (!torneo || !membroDaRimuovere) return;
@@ -266,6 +276,46 @@ function TorneoPageInterna() {
       return;
     }
 
+    setMessaggio(data);
+    carica();
+  }
+
+  async function confermaAnnullaTorneo() {
+    if (!torneo) return;
+
+    const supabase = createClient();
+    const { data, error } = await supabase.rpc("annulla_torneo", {
+      p_tournament_id: torneo.id,
+    });
+
+    setAnnullaTorneoAperto(false);
+
+    if (error) {
+      setMessaggio("Errore: " + error.message);
+      return;
+    }
+
+    setTurnoVisto(null);
+    setMessaggio(data);
+    carica();
+  }
+
+  async function confermaEliminaUltimoTurno() {
+    if (!torneo) return;
+
+    const supabase = createClient();
+    const { data, error } = await supabase.rpc("elimina_ultimo_turno", {
+      p_tournament_id: torneo.id,
+    });
+
+    setEliminaTurnoAperto(false);
+
+    if (error) {
+      setMessaggio("Errore: " + error.message);
+      return;
+    }
+
+    setTurnoVisto(null);
     setMessaggio(data);
     carica();
   }
@@ -334,17 +384,16 @@ function TorneoPageInterna() {
       return;
     }
 
-    const prossimoTurno = turnoCorrente + 1;
+    const prossimoTurno = ultimoTurno + 1;
     if (prossimoTurno > torneo.turni) {
       setMessaggio("I turni sono finiti.");
       return;
     }
 
-    const accoppiamenti = generaAccoppiamentiSvizzero(
-      giocatori,
-      partite,
-      prossimoTurno
-    );
+    const accoppiamenti =
+      torneo.formato === "girone"
+        ? generaAccoppiamentiGirone(giocatori, prossimoTurno)
+        : generaAccoppiamentiSvizzero(giocatori, partite, prossimoTurno);
 
     const supabase = createClient();
     const { error } = await supabase.from("matches").insert(
@@ -368,6 +417,7 @@ function TorneoPageInterna() {
       .update({ stato: "in_corso" })
       .eq("id", torneo.id);
 
+    setTurnoVisto(prossimoTurno);
     carica();
   }
 
@@ -403,10 +453,10 @@ function TorneoPageInterna() {
   const testoPulsanteTurno = torneoFinito
     ? "Turni finiti · Vai alla classifica finale"
     : risultatiMancanti
-      ? `Turno ${turnoCorrente} in corso`
-      : turnoCorrente === 0
+      ? `Turno ${ultimoTurno} in corso`
+      : ultimoTurno === 0
         ? "Genera Turno 1"
-        : `Genera Turno ${turnoCorrente + 1}`;
+        : `Genera Turno ${ultimoTurno + 1}`;
 
   return (
     <main className="min-h-screen bg-neutral-50 text-neutral-900">
@@ -551,36 +601,90 @@ function TorneoPageInterna() {
         <section className="mt-14">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <h2 className="text-2xl font-semibold">
-              {turnoCorrente === 0
+              {ultimoTurno === 0
                 ? "Accoppiamenti"
-                : `Turno ${turnoCorrente} di ${torneo.turni}`}
+                : `Turno ${turnoMostrato} di ${torneo.turni}`}
             </h2>
-            {torneoFinito ? (
-              <a
-                href="#classifica"
-                className="rounded-md bg-neutral-900 px-5 py-3 text-white"
-              >
-                {testoPulsanteTurno}
-              </a>
-            ) : puoArbitrare ? (
-              <button
-                onClick={generaTurno}
-                disabled={risultatiMancanti}
-                className="rounded-md bg-neutral-900 px-5 py-3 text-white disabled:opacity-50"
-              >
-                {testoPulsanteTurno}
-              </button>
-            ) : (
-              <span className="rounded-md border border-neutral-300 bg-white px-5 py-3 text-sm text-neutral-600">
-                {risultatiMancanti
-                  ? `Turno ${turnoCorrente} in corso`
-                  : "In attesa dell'arbitro"}
-              </span>
-            )}
+            <div className="flex flex-wrap gap-2">
+              {puoArbitrare && ultimoTurno > 0 && (
+                <button
+                  onClick={() => setEliminaTurnoAperto(true)}
+                  className="rounded-md border border-red-300 bg-white px-4 py-3 text-sm text-red-700"
+                >
+                  Elimina ultimo turno
+                </button>
+              )}
+              {puoOrganizzare && ultimoTurno > 0 && (
+                <button
+                  onClick={() => setAnnullaTorneoAperto(true)}
+                  className="rounded-md border border-red-300 bg-white px-4 py-3 text-sm text-red-700"
+                >
+                  Annulla torneo
+                </button>
+              )}
+              {torneoFinito ? (
+                <a
+                  href="#classifica"
+                  className="rounded-md bg-neutral-900 px-5 py-3 text-white"
+                >
+                  {testoPulsanteTurno}
+                </a>
+              ) : puoArbitrare ? (
+                <button
+                  onClick={generaTurno}
+                  disabled={risultatiMancanti}
+                  className="rounded-md bg-neutral-900 px-5 py-3 text-white disabled:opacity-50"
+                >
+                  {testoPulsanteTurno}
+                </button>
+              ) : (
+                <span className="rounded-md border border-neutral-300 bg-white px-5 py-3 text-sm text-neutral-600">
+                  {risultatiMancanti
+                    ? `Turno ${ultimoTurno} in corso`
+                    : "In attesa dell'arbitro"}
+                </span>
+              )}
+            </div>
           </div>
 
+          {ultimoTurno > 0 && (
+            <div className="mt-5 flex flex-wrap items-center gap-2">
+              <button
+                onClick={() => setTurnoVisto(Math.max(1, turnoMostrato - 1))}
+                disabled={turnoMostrato <= 1}
+                className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm disabled:opacity-40"
+              >
+                ← Turno precedente
+              </button>
+              {Array.from({ length: ultimoTurno }, (_, indice) => indice + 1).map(
+                (turno) => (
+                  <button
+                    key={turno}
+                    onClick={() => setTurnoVisto(turno)}
+                    className={
+                      turno === turnoMostrato
+                        ? "rounded-md bg-neutral-900 px-4 py-2 text-sm text-white"
+                        : "rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm"
+                    }
+                  >
+                    Turno {turno}
+                  </button>
+                )
+              )}
+              <button
+                onClick={() =>
+                  setTurnoVisto(Math.min(ultimoTurno, turnoMostrato + 1))
+                }
+                disabled={turnoMostrato >= ultimoTurno}
+                className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm disabled:opacity-40"
+              >
+                Turno successivo →
+              </button>
+            </div>
+          )}
+
           <div className="mt-6 space-y-3">
-            {partiteTurnoCorrente.length === 0 ? (
+            {partiteTurnoMostrato.length === 0 ? (
               <p className="text-neutral-600">
                 Nessun turno generato ancora.
                 {puoArbitrare
@@ -588,7 +692,7 @@ function TorneoPageInterna() {
                   : " L'arbitro deve generare il Turno 1."}
               </p>
             ) : (
-              partiteTurnoCorrente.map((partita) => (
+              partiteTurnoMostrato.map((partita) => (
                 <div
                   key={partita.id}
                   className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-neutral-200 bg-white p-4"
@@ -821,6 +925,62 @@ function TorneoPageInterna() {
                 className="rounded-md bg-red-600 px-4 py-2 text-sm text-white"
               >
                 Elimina giocatore
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {annullaTorneoAperto && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4">
+          <div className="w-full max-w-md rounded-lg bg-white p-6 shadow-xl">
+            <h2 className="text-xl font-semibold">Annullare il torneo?</h2>
+            <p className="mt-3 text-sm text-neutral-600">
+              Verranno cancellati tutti i turni generati e tutti i risultati di{" "}
+              <strong>{torneo.nome}</strong>. Giocatori e staff restano, e il
+              torneo torna in bozza. Non si può annullare.
+            </p>
+            <div className="mt-6 flex justify-end gap-3">
+              <button
+                onClick={() => setAnnullaTorneoAperto(false)}
+                className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm"
+              >
+                Indietro
+              </button>
+              <button
+                onClick={confermaAnnullaTorneo}
+                className="rounded-md bg-red-600 px-4 py-2 text-sm text-white"
+              >
+                Annulla torneo
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {eliminaTurnoAperto && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4">
+          <div className="w-full max-w-md rounded-lg bg-white p-6 shadow-xl">
+            <h2 className="text-xl font-semibold">
+              Eliminare il Turno {ultimoTurno}?
+            </h2>
+            <p className="mt-3 text-sm text-neutral-600">
+              Verranno cancellati accoppiamenti e risultati del{" "}
+              <strong>Turno {ultimoTurno}</strong>. I turni precedenti restano
+              intatti. Non si può annullare.
+            </p>
+            <div className="mt-6 flex justify-end gap-3">
+              <button
+                onClick={() => setEliminaTurnoAperto(false)}
+                className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm"
+              >
+                Indietro
+              </button>
+              <button
+                onClick={confermaEliminaUltimoTurno}
+                className="rounded-md bg-red-600 px-4 py-2 text-sm text-white"
+              >
+                Elimina turno
               </button>
             </div>
           </div>
