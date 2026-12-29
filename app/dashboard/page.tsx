@@ -43,6 +43,9 @@ export default function DashboardPage() {
   const [ordinamento, setOrdinamento] = useState("recenti");
   const [caricamento, setCaricamento] = useState(true);
   const [messaggio, setMessaggio] = useState("");
+  const [torneoDaEliminare, setTorneoDaEliminare] = useState<Torneo | null>(
+    null
+  );
 
   const puoCreareTornei =
     ruoloProfilo === "organizzatore" || ruoloProfilo === "entrambi";
@@ -127,24 +130,23 @@ export default function DashboardPage() {
     });
   }, [tornei, ricerca, filtroFormato, filtroStato, ordinamento]);
 
-  async function eliminaTorneo(torneo: Torneo) {
-    const conferma = window.confirm(
-      `Eliminare davvero il torneo "${torneo.nome}"?\n\nVerranno cancellati anche giocatori, partite e inviti di questo torneo. Non si può annullare.`
-    );
-    if (!conferma) return;
+  async function confermaEliminaTorneo() {
+    if (!torneoDaEliminare) return;
 
     const supabase = createClient();
     const { error } = await supabase
       .from("tournaments")
       .delete()
-      .eq("id", torneo.id);
+      .eq("id", torneoDaEliminare.id);
 
     if (error) {
       setMessaggio("Errore: " + error.message);
+      setTorneoDaEliminare(null);
       return;
     }
 
-    setMessaggio(`Torneo "${torneo.nome}" eliminato.`);
+    setMessaggio(`Torneo "${torneoDaEliminare.nome}" eliminato.`);
+    setTorneoDaEliminare(null);
     caricaTornei();
   }
 
@@ -304,7 +306,7 @@ export default function DashboardPage() {
                   </a>
                   {utenteId === torneo.creator_id && (
                     <button
-                      onClick={() => eliminaTorneo(torneo)}
+                      onClick={() => setTorneoDaEliminare(torneo)}
                       className="rounded-md border border-red-300 bg-white px-4 py-2 text-sm text-red-700"
                     >
                       Elimina torneo
@@ -323,6 +325,34 @@ export default function DashboardPage() {
           Esci
         </button>
       </div>
+
+      {torneoDaEliminare && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4">
+          <div className="w-full max-w-md rounded-lg bg-white p-6 shadow-xl">
+            <h2 className="text-xl font-semibold">Eliminare questo torneo?</h2>
+            <p className="mt-3 text-sm text-neutral-600">
+              Stai per eliminare{" "}
+              <strong>{torneoDaEliminare.nome}</strong>. Verranno cancellati
+              anche giocatori, partite e staff di questo torneo. Non si può
+              annullare.
+            </p>
+            <div className="mt-6 flex justify-end gap-3">
+              <button
+                onClick={() => setTorneoDaEliminare(null)}
+                className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm"
+              >
+                Annulla
+              </button>
+              <button
+                onClick={confermaEliminaTorneo}
+                className="rounded-md bg-red-600 px-4 py-2 text-sm text-white"
+              >
+                Elimina torneo
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </main>
   );
 }

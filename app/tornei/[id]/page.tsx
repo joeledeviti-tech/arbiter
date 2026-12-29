@@ -103,6 +103,7 @@ function Avatar({
 function TorneoPageInterna() {
   const router = useRouter();
   const params = useParams();
+  const [mioId, setMioId] = useState<string | null>(null);
   const [torneo, setTorneo] = useState<Torneo | null>(null);
   const [giocatori, setGiocatori] = useState<Giocatore[]>([]);
   const [partite, setPartite] = useState<Partita[]>([]);
@@ -115,6 +116,10 @@ function TorneoPageInterna() {
     foto_url: string | null;
   } | null>(null);
   const [messaggio, setMessaggio] = useState("Caricamento...");
+  const [membroDaRimuovere, setMembroDaRimuovere] =
+    useState<MembroStaff | null>(null);
+  const [giocatoreDaEliminare, setGiocatoreDaEliminare] =
+    useState<Giocatore | null>(null);
 
   const [nome, setNome] = useState("");
   const [cognome, setCognome] = useState("");
@@ -142,6 +147,8 @@ function TorneoPageInterna() {
       router.push("/login");
       return;
     }
+
+    setMioId(user.id);
 
     const { data: profilo } = await supabase
       .from("profiles")
@@ -204,6 +211,25 @@ function TorneoPageInterna() {
     carica();
   }, [carica]);
 
+  const staffOrdinato = useMemo(() => {
+    return [...staff].sort((a, b) => {
+      const peso = (membro: MembroStaff) => {
+        if (membro.creatore) return 0;
+        if (membro.user_id === mioId) return 1;
+        if (membro.ruolo_torneo === "entrambi") return 2;
+        if (membro.ruolo_torneo === "organizzatore") return 3;
+        return 4;
+      };
+
+      const differenza = peso(a) - peso(b);
+      if (differenza !== 0) return differenza;
+      return `${a.cognome} ${a.nome}`.localeCompare(
+        `${b.cognome} ${b.nome}`,
+        "it"
+      );
+    });
+  }, [staff, mioId]);
+
   const giocatoriPerId = useMemo(() => {
     return new Map(giocatori.map((g) => [g.id, g]));
   }, [giocatori]);
@@ -223,6 +249,26 @@ function TorneoPageInterna() {
   const risultatiMancanti = partiteTurnoCorrente.some((p) => !p.risultato);
   const torneoFinito =
     torneo !== null && turnoCorrente >= torneo.turni && !risultatiMancanti;
+
+  async function confermaRimuoviDalloStaff() {
+    if (!torneo || !membroDaRimuovere) return;
+
+    const supabase = createClient();
+    const { data, error } = await supabase.rpc("rimuovi_membro", {
+      p_tournament_id: torneo.id,
+      p_user_id: membroDaRimuovere.user_id,
+    });
+
+    setMembroDaRimuovere(null);
+
+    if (error) {
+      setMessaggio("Errore: " + error.message);
+      return;
+    }
+
+    setMessaggio(data);
+    carica();
+  }
 
   async function aggiungi(e: React.FormEvent) {
     e.preventDefault();
@@ -257,9 +303,12 @@ function TorneoPageInterna() {
     carica();
   }
 
-  async function eliminaGiocatore(id: string) {
+  async function confermaEliminaGiocatore() {
+    if (!giocatoreDaEliminare) return;
+
     const supabase = createClient();
-    await supabase.from("players").delete().eq("id", id);
+    await supabase.from("players").delete().eq("id", giocatoreDaEliminare.id);
+    setGiocatoreDaEliminare(null);
     carica();
   }
 
@@ -387,6 +436,7 @@ function TorneoPageInterna() {
         {ruoloTorneo && (
           <p className="mt-2 text-sm text-neutral-500">
             Il tuo ruolo in questo torneo: {nomiRuolo[ruoloTorneo] ?? ruoloTorneo}
+            {sonoCreatore ? " · Proprietario" : ""}
           </p>
         )}
         <div className="mt-6 flex flex-wrap gap-3">
@@ -417,15 +467,15 @@ function TorneoPageInterna() {
         {puoOrganizzare && (
           <details className="mt-10 rounded-lg border border-neutral-200 bg-white p-6">
             <summary className="cursor-pointer text-xl font-semibold">
-              Staff del torneo ({staff.length})
+              Staff del torneo ({staffOrdinato.length})
             </summary>
             <div className="mt-5 space-y-3">
-              {staff.length === 0 ? (
+              {staffOrdinato.length === 0 ? (
                 <p className="text-sm text-neutral-600">
                   Nessuno staff ancora. Invita arbitri e organizzatori.
                 </p>
               ) : (
-                staff.map((membro) => (
+                staffOrdinato.map((membro) => (
                   <div
                     key={membro.user_id}
                     className="flex items-center justify-between gap-3 rounded-md border border-neutral-100 p-3"
@@ -440,16 +490,22 @@ function TorneoPageInterna() {
                       <div>
                         <p className="font-medium">
                           {membro.nome} {membro.cognome}
-                          {membro.creatore ? " · Creatore" : ""}
+                          {membro.user_id === mioId ? " · Tu" : ""}
                         </p>
                         <p className="text-sm text-neutral-500">
-                          Profilo: {nomiRuolo[membro.ruolo_profilo] ?? membro.ruolo_profilo}
+                          {membro.creatore ? "Proprietario · " : ""}
+                          {nomiRuolo[membro.ruolo_torneo] ?? membro.ruolo_torneo}
                         </p>
                       </div>
                     </div>
-                    <span className="rounded-full bg-neutral-100 px-3 py-1 text-sm font-medium">
-                      {nomiRuolo[membro.ruolo_torneo] ?? membro.ruolo_torneo}
-                    </span>
+                    {!membro.creatore && membro.user_id !== mioId && (
+                      <button
+                        onClick={() => setMembroDaRimuovere(membro)}
+                        className="rounded-md border border-red-300 bg-white px-3 py-1 text-sm text-red-700"
+                      >
+                        Rimuovi
+                      </button>
+                    )}
                   </div>
                 ))
               )}
@@ -698,7 +754,7 @@ function TorneoPageInterna() {
                           : "Quota da pagare"}
                       </button>
                       <button
-                        onClick={() => eliminaGiocatore(giocatore.id)}
+                        onClick={() => setGiocatoreDaEliminare(giocatore)}
                         className="rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm"
                       >
                         Elimina
@@ -711,6 +767,65 @@ function TorneoPageInterna() {
           </div>
         </section>
       </div>
+
+      {membroDaRimuovere && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4">
+          <div className="w-full max-w-md rounded-lg bg-white p-6 shadow-xl">
+            <h2 className="text-xl font-semibold">Rimuovere dallo staff?</h2>
+            <p className="mt-3 text-sm text-neutral-600">
+              Stai per rimuovere{" "}
+              <strong>
+                {membroDaRimuovere.nome} {membroDaRimuovere.cognome}
+              </strong>{" "}
+              dallo staff. Il torneo sparirà dalla sua dashboard e non potrà
+              più entrarci.
+            </p>
+            <div className="mt-6 flex justify-end gap-3">
+              <button
+                onClick={() => setMembroDaRimuovere(null)}
+                className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm"
+              >
+                Annulla
+              </button>
+              <button
+                onClick={confermaRimuoviDalloStaff}
+                className="rounded-md bg-red-600 px-4 py-2 text-sm text-white"
+              >
+                Rimuovi
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {giocatoreDaEliminare && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4">
+          <div className="w-full max-w-md rounded-lg bg-white p-6 shadow-xl">
+            <h2 className="text-xl font-semibold">Eliminare questo giocatore?</h2>
+            <p className="mt-3 text-sm text-neutral-600">
+              Stai per eliminare{" "}
+              <strong>
+                {giocatoreDaEliminare.cognome} {giocatoreDaEliminare.nome}
+              </strong>{" "}
+              dal torneo. Non si può annullare.
+            </p>
+            <div className="mt-6 flex justify-end gap-3">
+              <button
+                onClick={() => setGiocatoreDaEliminare(null)}
+                className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm"
+              >
+                Annulla
+              </button>
+              <button
+                onClick={confermaEliminaGiocatore}
+                className="rounded-md bg-red-600 px-4 py-2 text-sm text-white"
+              >
+                Elimina giocatore
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </main>
   );
 }
