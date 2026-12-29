@@ -287,6 +287,12 @@ function TorneoPageInterna() {
           >
             Genera locandina
           </a>
+                    <a
+            href={`/tornei/${torneo.id}/invita`}
+            className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm"
+          >
+            Invita
+          </a>
           <a
             href="/dashboard"
             className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm"

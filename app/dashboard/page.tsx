@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 
@@ -12,6 +12,7 @@ type Torneo = {
   luogo: string | null;
   data: string | null;
   stato: string;
+  created_at: string;
 };
 
 const nomiFormato: Record<string, string> = {
@@ -20,11 +21,22 @@ const nomiFormato: Record<string, string> = {
   eliminazione: "Eliminazione diretta",
 };
 
+const nomiStato: Record<string, string> = {
+  bozza: "Bozza",
+  in_corso: "In corso",
+  finito: "Finito",
+  archiviato: "Archiviato",
+};
+
 export default function DashboardPage() {
   const router = useRouter();
   const [email, setEmail] = useState<string | null>(null);
   const [iniziali, setIniziali] = useState("?");
   const [tornei, setTornei] = useState<Torneo[]>([]);
+  const [ricerca, setRicerca] = useState("");
+  const [filtroFormato, setFiltroFormato] = useState("tutti");
+  const [filtroStato, setFiltroStato] = useState("tutti");
+  const [ordinamento, setOrdinamento] = useState("recenti");
   const [caricamento, setCaricamento] = useState(true);
 
   useEffect(() => {
@@ -57,7 +69,7 @@ export default function DashboardPage() {
 
       const { data } = await supabase
         .from("tournaments")
-        .select("id, nome, formato, turni, luogo, data, stato")
+        .select("id, nome, formato, turni, luogo, data, stato, created_at")
         .order("created_at", { ascending: false });
 
       setTornei(data ?? []);
@@ -66,12 +78,48 @@ export default function DashboardPage() {
     carica();
   }, [router]);
 
+  const torneiFiltrati = useMemo(() => {
+    const testo = ricerca.trim().toLowerCase();
+
+    const filtrati = tornei.filter((torneo) => {
+      if (filtroFormato !== "tutti" && torneo.formato !== filtroFormato) {
+        return false;
+      }
+      if (filtroStato !== "tutti" && torneo.stato !== filtroStato) {
+        return false;
+      }
+      if (!testo) return true;
+
+      const formato = nomiFormato[torneo.formato] ?? torneo.formato;
+      const stato = nomiStato[torneo.stato] ?? torneo.stato;
+      return (
+        torneo.nome.toLowerCase().includes(testo) ||
+        (torneo.luogo ?? "").toLowerCase().includes(testo) ||
+        formato.toLowerCase().includes(testo) ||
+        stato.toLowerCase().includes(testo)
+      );
+    });
+
+    return [...filtrati].sort((a, b) => {
+      if (ordinamento === "nome") {
+        return a.nome.localeCompare(b.nome, "it");
+      }
+      if (ordinamento === "data") {
+        return (a.data ?? "9999-12-31").localeCompare(b.data ?? "9999-12-31");
+      }
+      return b.created_at.localeCompare(a.created_at);
+    });
+  }, [tornei, ricerca, filtroFormato, filtroStato, ordinamento]);
+
   async function esci() {
     const supabase = createClient();
     await supabase.auth.signOut();
     router.push("/");
     router.refresh();
   }
+
+  const selectClass =
+    "w-full rounded-md border border-neutral-300 bg-white px-3 py-3 text-sm";
 
   return (
     <main className="min-h-screen bg-neutral-50 text-neutral-900">
@@ -105,7 +153,53 @@ export default function DashboardPage() {
           {email ? `Sei dentro come ${email}.` : "Caricamento..."}
         </p>
 
-        <div className="mt-10 space-y-4">
+        <div className="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <input
+            type="search"
+            value={ricerca}
+            onChange={(e) => setRicerca(e.target.value)}
+            placeholder="Cerca nome, luogo..."
+            className="w-full rounded-md border border-neutral-300 bg-white px-4 py-3 text-sm sm:col-span-2 lg:col-span-1"
+          />
+          <select
+            value={filtroFormato}
+            onChange={(e) => setFiltroFormato(e.target.value)}
+            className={selectClass}
+          >
+            <option value="tutti">Tutti i formati</option>
+            <option value="svizzero">Sistema svizzero</option>
+            <option value="girone">Girone all&apos;italiana</option>
+            <option value="eliminazione">Eliminazione diretta</option>
+          </select>
+          <select
+            value={filtroStato}
+            onChange={(e) => setFiltroStato(e.target.value)}
+            className={selectClass}
+          >
+            <option value="tutti">Tutti gli stati</option>
+            <option value="bozza">Bozza</option>
+            <option value="in_corso">In corso</option>
+            <option value="finito">Finito</option>
+            <option value="archiviato">Archiviato</option>
+          </select>
+          <select
+            value={ordinamento}
+            onChange={(e) => setOrdinamento(e.target.value)}
+            className={selectClass}
+          >
+            <option value="recenti">Più recenti</option>
+            <option value="data">Data del torneo</option>
+            <option value="nome">Nome A-Z</option>
+          </select>
+        </div>
+
+                {ricerca.trim() && (
+          <p className="mt-4 text-sm text-neutral-500">
+            {torneiFiltrati.length} tornei trovati
+          </p>
+        )}
+
+        <div className="mt-4 space-y-4">
           {caricamento ? (
             <p className="text-neutral-600">Caricamento tornei...</p>
           ) : tornei.length === 0 ? (
@@ -114,31 +208,40 @@ export default function DashboardPage() {
                 Nessun torneo ancora. Crea il primo con il pulsante Nuovo torneo.
               </p>
             </div>
+          ) : torneiFiltrati.length === 0 ? (
+            <div className="rounded-lg border border-neutral-200 bg-white p-6">
+              <p className="text-neutral-600">
+                Nessun torneo trovato con questa ricerca e questi filtri.
+              </p>
+            </div>
           ) : (
-            tornei.map((torneo) => (
-  <div
-    key={torneo.id}
-    className="rounded-lg border border-neutral-200 bg-white p-6"
-  >
-    <a href={`/tornei/${torneo.id}`} className="block hover:opacity-80">
-      <h2 className="text-xl font-semibold">{torneo.nome}</h2>
-      <p className="mt-2 text-sm text-neutral-600">
-        {nomiFormato[torneo.formato] ?? torneo.formato} · {torneo.turni} turni
-        {torneo.luogo ? ` · ${torneo.luogo}` : ""}
-        {torneo.data
-          ? ` · ${new Date(torneo.data).toLocaleDateString("it-IT")}`
-          : ""}
-      </p>
-      <p className="mt-1 text-sm text-neutral-500">Stato: {torneo.stato}</p>
-    </a>
-    <a
-      href={`/tornei/${torneo.id}/locandina`}
-      className="mt-4 inline-block rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm"
-    >
-      Genera locandina
-    </a>
-  </div>
-))
+            torneiFiltrati.map((torneo) => (
+              <div
+                key={torneo.id}
+                className="rounded-lg border border-neutral-200 bg-white p-6"
+              >
+                <a href={`/tornei/${torneo.id}`} className="block hover:opacity-80">
+                  <h2 className="text-xl font-semibold">{torneo.nome}</h2>
+                  <p className="mt-2 text-sm text-neutral-600">
+                    {nomiFormato[torneo.formato] ?? torneo.formato} ·{" "}
+                    {torneo.turni} turni
+                    {torneo.luogo ? ` · ${torneo.luogo}` : ""}
+                    {torneo.data
+                      ? ` · ${new Date(torneo.data).toLocaleDateString("it-IT")}`
+                      : ""}
+                  </p>
+                  <p className="mt-1 text-sm text-neutral-500">
+                    Stato: {nomiStato[torneo.stato] ?? torneo.stato}
+                  </p>
+                </a>
+                <a
+                  href={`/tornei/${torneo.id}/locandina`}
+                  className="mt-4 inline-block rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm"
+                >
+                  Genera locandina
+                </a>
+              </div>
+            ))
           )}
         </div>
 

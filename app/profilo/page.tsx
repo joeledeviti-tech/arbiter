@@ -54,11 +54,12 @@ export default function ProfiloPage() {
       return;
     }
 
-    const { error } = await supabase.from("profiles").upsert({
+        const { error } = await supabase.from("profiles").upsert({
       id: user.id,
       nome,
       cognome,
       ruolo,
+      email: user.email,
     });
 
     setCaricamento(false);
