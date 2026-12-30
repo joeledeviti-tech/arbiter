@@ -63,6 +63,12 @@ export default function LoginPage() {
           >
             {caricamento ? "Accesso in corso..." : "Accedi"}
           </button>
+          <a
+            href="/password-dimenticata"
+            className="block text-center text-sm text-neutral-600 underline"
+          >
+            Password dimenticata?
+          </a>
         </form>
         {messaggio && <p className="mt-4 text-sm text-neutral-700">{messaggio}</p>}
         <p className="mt-6 text-sm text-neutral-600">

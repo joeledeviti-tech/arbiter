@@ -15,6 +15,7 @@ export default function ProfiloPage() {
   const [fotoUrl, setFotoUrl] = useState<string | null>(null);
   const [messaggio, setMessaggio] = useState("Caricamento...");
   const [caricamento, setCaricamento] = useState(false);
+  const [eliminaAperto, setEliminaAperto] = useState(false);
 
   useEffect(() => {
     async function carica() {
@@ -143,6 +144,33 @@ export default function ProfiloPage() {
     );
   }
 
+  async function esci() {
+    setCaricamento(true);
+    const supabase = createClient();
+    await supabase.auth.signOut();
+    router.push("/");
+    router.refresh();
+  }
+
+  async function eliminaAccount() {
+    setCaricamento(true);
+    setMessaggio("");
+
+    const supabase = createClient();
+    const { error } = await supabase.rpc("elimina_mio_account");
+
+    if (error) {
+      setCaricamento(false);
+      setEliminaAperto(false);
+      setMessaggio("Errore eliminazione account: " + error.message);
+      return;
+    }
+
+    await supabase.auth.signOut();
+    router.push("/");
+    router.refresh();
+  }
+
   const inputClass =
     "mt-1 w-full rounded-md border border-neutral-300 bg-white px-3 py-2";
   const labelClass = "block text-sm font-medium";
@@ -255,6 +283,24 @@ export default function ProfiloPage() {
           </p>
         </div>
 
+        <div className="mt-12 border-t border-neutral-200 pt-8">
+          <h2 className="text-xl font-semibold">Account</h2>
+          <button
+            onClick={esci}
+            disabled={caricamento}
+            className="mt-4 w-full rounded-md border border-neutral-300 bg-white px-5 py-3 disabled:opacity-50"
+          >
+            Esci
+          </button>
+          <button
+            onClick={() => setEliminaAperto(true)}
+            disabled={caricamento}
+            className="mt-3 w-full rounded-md border border-red-300 bg-white px-5 py-3 text-red-700 disabled:opacity-50"
+          >
+            Elimina account
+          </button>
+        </div>
+
         {messaggio && <p className="mt-4 text-sm text-neutral-700">{messaggio}</p>}
         <p className="mt-6 text-sm text-neutral-600">
           <a href="/dashboard" className="underline">
@@ -262,6 +308,34 @@ export default function ProfiloPage() {
           </a>
         </p>
       </div>
+
+      {eliminaAperto && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4">
+          <div className="w-full max-w-md rounded-lg bg-white p-6 shadow-xl">
+            <h2 className="text-xl font-semibold">Eliminare l&apos;account?</h2>
+            <p className="mt-3 text-sm text-neutral-600">
+              Verranno cancellati il tuo profilo, i tornei creati da te e la
+              tua presenza negli altri tornei. Non si può tornare indietro.
+            </p>
+            <div className="mt-6 flex flex-wrap gap-3">
+              <button
+                onClick={eliminaAccount}
+                disabled={caricamento}
+                className="rounded-md bg-red-700 px-5 py-3 text-white disabled:opacity-50"
+              >
+                {caricamento ? "Eliminazione..." : "Sì, elimina account"}
+              </button>
+              <button
+                onClick={() => setEliminaAperto(false)}
+                disabled={caricamento}
+                className="rounded-md border border-neutral-300 bg-white px-5 py-3 disabled:opacity-50"
+              >
+                Annulla
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </main>
   );
 }
