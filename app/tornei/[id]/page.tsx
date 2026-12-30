@@ -833,13 +833,6 @@ function TorneoPageInterna() {
               {ultimoTurno === 0 ? "Accoppiamenti" : `Turno ${turnoMostrato} di ${turniTotali}`}
             </h2>
             <div className="flex flex-wrap gap-2">
-              <button onClick={() => setExportAperto("accoppiamenti")} className="rounded-md border border-neutral-300 bg-white px-4 py-3 text-sm">Scarica CSV</button>
-              {puoArbitrare && ultimoTurno > 0 && (
-                <button onClick={() => setEliminaTurnoAperto(true)} className="rounded-md border border-red-300 bg-white px-4 py-3 text-sm text-red-700">Elimina ultimo turno</button>
-              )}
-              {puoOrganizzare && ultimoTurno > 0 && (
-                <button onClick={() => setAnnullaTorneoAperto(true)} className="rounded-md border border-red-300 bg-white px-4 py-3 text-sm text-red-700">Annulla torneo</button>
-              )}
               {torneoFinito ? (
                 <button onClick={() => setClassificaFinaleAperta(true)} className="rounded-md bg-neutral-900 px-5 py-3 text-white">{testoPulsanteTurno}</button>
               ) : puoArbitrare ? (
@@ -888,6 +881,16 @@ function TorneoPageInterna() {
                   )}
                 </div>
               ))
+            )}
+          </div>
+
+          <div className="mt-6 flex flex-wrap gap-2">
+            <button onClick={() => setExportAperto("accoppiamenti")} className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm">Scarica CSV</button>
+            {puoArbitrare && ultimoTurno > 0 && (
+              <button onClick={() => setEliminaTurnoAperto(true)} className="rounded-md border border-red-300 bg-white px-4 py-2 text-sm text-red-700">Elimina ultimo turno</button>
+            )}
+            {puoOrganizzare && ultimoTurno > 0 && (
+              <button onClick={() => setAnnullaTorneoAperto(true)} className="rounded-md border border-red-300 bg-white px-4 py-2 text-sm text-red-700">Annulla torneo</button>
             )}
           </div>
         </section>
