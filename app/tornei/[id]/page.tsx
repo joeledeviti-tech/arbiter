@@ -6,12 +6,14 @@ import { createClient } from "@/lib/supabase/client";
 import {
   calcolaClassifica,
   generaAccoppiamentiSvizzero,
+  puntiRisultato,
 } from "@/lib/svizzero";
 import { generaAccoppiamentiGirone } from "@/lib/girone";
 import {
   generaAccoppiamentiEliminazione,
   turniEliminazione,
 } from "@/lib/eliminazione";
+import { nomeFileCsv, numeroCsv, scaricaCsv } from "@/lib/csv";
 
 type Torneo = {
   id: string;
@@ -122,6 +124,7 @@ function Avatar({
     </span>
   );
 }
+
 function TorneoPageInterna() {
   const router = useRouter();
   const params = useParams();
@@ -146,6 +149,10 @@ function TorneoPageInterna() {
   const [annullaTorneoAperto, setAnnullaTorneoAperto] = useState(false);
   const [eliminaTurnoAperto, setEliminaTurnoAperto] = useState(false);
   const [impostazioniAperte, setImpostazioniAperte] = useState(false);
+  const [classificaFinaleAperta, setClassificaFinaleAperta] = useState(false);
+  const [exportAperto, setExportAperto] = useState<
+    "classifica" | "accoppiamenti" | "giocatori" | null
+  >(null);
 
   const [nome, setNome] = useState("");
   const [cognome, setCognome] = useState("");
@@ -251,7 +258,8 @@ function TorneoPageInterna() {
   useEffect(() => {
     carica();
   }, [carica]);
-    const staffOrdinato = useMemo(() => {
+
+  const staffOrdinato = useMemo(() => {
     return [...staff].sort((a, b) => {
       const peso = (membro: MembroStaff) => {
         if (membro.creatore) return 0;
@@ -303,6 +311,178 @@ function TorneoPageInterna() {
     turniTotali > 0 &&
     ultimoTurno >= turniTotali &&
     !risultatiMancanti;
+
+  function datiExport(tipo: "classifica" | "accoppiamenti" | "giocatori") {
+    if (tipo === "classifica") {
+      return {
+        titolo: "Classifica",
+        intestazioni: ["Posizione", "Cognome", "Nome", "Titolo", "Elo", "Categoria", "Club", "Punti", "Buchholz", "Vittorie"],
+        righe: classifica.map((riga, indice) => [
+          indice + 1,
+          riga.giocatore.cognome,
+          riga.giocatore.nome,
+          riga.giocatore.titolo,
+          riga.giocatore.elo,
+          riga.giocatore.categoria,
+          riga.giocatore.club,
+          numeroCsv(riga.punti),
+          numeroCsv(riga.buchholz),
+          riga.vittorie,
+        ]),
+      };
+    }
+
+    if (tipo === "accoppiamenti") {
+      const puntiPrimaDelTurno = new Map<string, number>();
+      for (const giocatore of giocatori) {
+        puntiPrimaDelTurno.set(giocatore.id, 0);
+      }
+      for (const partita of partite) {
+        if (partita.turno >= turnoMostrato || !partita.risultato) continue;
+        const punti = puntiRisultato(partita.risultato);
+        if (partita.bianco_id) {
+          puntiPrimaDelTurno.set(
+            partita.bianco_id,
+            (puntiPrimaDelTurno.get(partita.bianco_id) ?? 0) + punti.bianco
+          );
+        }
+        if (partita.nero_id) {
+          puntiPrimaDelTurno.set(
+            partita.nero_id,
+            (puntiPrimaDelTurno.get(partita.nero_id) ?? 0) + punti.nero
+          );
+        }
+      }
+
+      return {
+        titolo: `Accoppiamenti Turno ${turnoMostrato}`,
+        intestazioni: ["Turno", "Scacchiera", "Bianco", "Punti bianco", "Elo bianco", "Nero", "Punti nero", "Elo nero", "Risultato"],
+        righe: partite
+          .filter((partita) => partita.turno === turnoMostrato)
+          .map((partita) => {
+            const bianco = partita.bianco_id
+              ? giocatoriPerId.get(partita.bianco_id)
+              : undefined;
+            const nero = partita.nero_id
+              ? giocatoriPerId.get(partita.nero_id)
+              : undefined;
+            return [
+              partita.turno,
+              partita.scacchiera,
+              nomeGiocatore(bianco),
+              partita.bianco_id
+                ? numeroCsv(puntiPrimaDelTurno.get(partita.bianco_id) ?? 0)
+                : null,
+              bianco?.elo ?? null,
+              partita.risultato === "bye" ? "Bye" : nomeGiocatore(nero),
+              partita.nero_id
+                ? numeroCsv(puntiPrimaDelTurno.get(partita.nero_id) ?? 0)
+                : null,
+              nero?.elo ?? null,
+              partita.risultato,
+            ];
+          }),
+      };
+    }
+
+    return {
+      titolo: "Giocatori",
+      intestazioni: ["Numero", "Cognome", "Nome", "Titolo", "Elo", "Categoria", "Club", "Quota pagata", "Ritirato"],
+      righe: giocatori.map((giocatore, indice) => [
+        indice + 1,
+        giocatore.cognome,
+        giocatore.nome,
+        giocatore.titolo,
+        giocatore.elo,
+        giocatore.categoria,
+        giocatore.club,
+        giocatore.quota_pagata ? "Sì" : "No",
+        giocatore.ritirato ? "Sì" : "No",
+      ]),
+    };
+  }
+
+  function scaricaExportCsv() {
+    if (!torneo || !exportAperto) return;
+    const dati = datiExport(exportAperto);
+    scaricaCsv(
+      nomeFileCsv(
+        torneo.nome,
+        exportAperto === "accoppiamenti"
+          ? `accoppiamenti-turno-${turnoMostrato}`
+          : exportAperto
+      ),
+      dati.intestazioni,
+      dati.righe
+    );
+    setExportAperto(null);
+  }
+
+  function stampaExportPdf() {
+    if (!torneo || !exportAperto) return;
+    const dati = datiExport(exportAperto);
+
+    const escapeHtml = (valore: string | number | null | undefined) =>
+      String(valore ?? "")
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;");
+
+    const iframe = document.createElement("iframe");
+    iframe.style.position = "fixed";
+    iframe.style.right = "0";
+    iframe.style.bottom = "0";
+    iframe.style.width = "0";
+    iframe.style.height = "0";
+    iframe.style.border = "0";
+    document.body.appendChild(iframe);
+
+    const documento = iframe.contentWindow?.document;
+    if (!documento || !iframe.contentWindow) {
+      iframe.remove();
+      setMessaggio("Non riesco ad aprire la finestra di stampa.");
+      return;
+    }
+
+    documento.open();
+    documento.write(`
+      <!doctype html>
+      <html lang="it">
+        <head>
+          <meta charset="utf-8" />
+          <title>${escapeHtml(torneo.nome)} - ${escapeHtml(dati.titolo)}</title>
+          <style>
+            body { font-family: Arial, sans-serif; margin: 32px; color: #171717; }
+            h1 { font-size: 24px; margin: 0 0 4px; }
+            h2 { font-size: 16px; font-weight: normal; color: #525252; margin: 0 0 24px; }
+            table { width: 100%; border-collapse: collapse; font-size: 13px; }
+            th, td { border-bottom: 1px solid #e5e5e5; padding: 8px; text-align: left; }
+            th { color: #737373; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; }
+            @media print { body { margin: 16px; } }
+          </style>
+        </head>
+        <body>
+          <h1>${escapeHtml(torneo.nome)}</h1>
+          <h2>${escapeHtml(dati.titolo)}</h2>
+          <table>
+            <thead><tr>${dati.intestazioni.map((h) => `<th>${escapeHtml(h)}</th>`).join("")}</tr></thead>
+            <tbody>
+              ${dati.righe.map((riga) => `<tr>${riga.map((cella) => `<td>${escapeHtml(cella)}</td>`).join("")}</tr>`).join("")}
+            </tbody>
+          </table>
+        </body>
+      </html>
+    `);
+    documento.close();
+
+    setExportAperto(null);
+
+    window.setTimeout(() => {
+      iframe.contentWindow?.focus();
+      iframe.contentWindow?.print();
+      window.setTimeout(() => iframe.remove(), 1000);
+    }, 100);
+  }
 
   function apriImpostazioni() {
     if (!torneo) return;
@@ -370,39 +550,31 @@ function TorneoPageInterna() {
 
   async function confermaRimuoviDalloStaff() {
     if (!torneo || !membroDaRimuovere) return;
-
     const supabase = createClient();
     const { data, error } = await supabase.rpc("rimuovi_membro", {
       p_tournament_id: torneo.id,
       p_user_id: membroDaRimuovere.user_id,
     });
-
     setMembroDaRimuovere(null);
-
     if (error) {
       setMessaggio("Errore: " + error.message);
       return;
     }
-
     setMessaggio(data);
     carica();
   }
 
   async function confermaAnnullaTorneo() {
     if (!torneo) return;
-
     const supabase = createClient();
     const { data, error } = await supabase.rpc("annulla_torneo", {
       p_tournament_id: torneo.id,
     });
-
     setAnnullaTorneoAperto(false);
-
     if (error) {
       setMessaggio("Errore: " + error.message);
       return;
     }
-
     setTurnoVisto(null);
     setMessaggio(data);
     carica();
@@ -410,28 +582,24 @@ function TorneoPageInterna() {
 
   async function confermaEliminaUltimoTurno() {
     if (!torneo) return;
-
     const supabase = createClient();
     const { data, error } = await supabase.rpc("elimina_ultimo_turno", {
       p_tournament_id: torneo.id,
     });
-
     setEliminaTurnoAperto(false);
-
     if (error) {
       setMessaggio("Errore: " + error.message);
       return;
     }
-
     setTurnoVisto(null);
     setMessaggio(data);
     carica();
   }
-    async function aggiungi(e: React.FormEvent) {
+
+  async function aggiungi(e: React.FormEvent) {
     e.preventDefault();
     setCaricamento(true);
     setMessaggio("");
-
     const supabase = createClient();
     const { error } = await supabase.from("players").insert({
       tournament_id: params.id,
@@ -443,13 +611,11 @@ function TorneoPageInterna() {
       club: club || null,
       quota_pagata: quotaPagata,
     });
-
     setCaricamento(false);
     if (error) {
       setMessaggio("Errore: " + error.message);
       return;
     }
-
     setNome("");
     setCognome("");
     setElo("");
@@ -462,7 +628,6 @@ function TorneoPageInterna() {
 
   async function confermaEliminaGiocatore() {
     if (!giocatoreDaEliminare) return;
-
     const supabase = createClient();
     await supabase.from("players").delete().eq("id", giocatoreDaEliminare.id);
     setGiocatoreDaEliminare(null);
@@ -480,30 +645,25 @@ function TorneoPageInterna() {
 
   async function generaTurno() {
     if (!torneo) return;
-
     if (giocatori.filter((g) => !g.ritirato).length < 2) {
       setMessaggio("Servono almeno 2 giocatori per generare un turno.");
       return;
     }
-
     if (risultatiMancanti) {
       setMessaggio("Inserisci tutti i risultati del turno corrente prima.");
       return;
     }
-
     const prossimoTurno = ultimoTurno + 1;
     if (prossimoTurno > turniTotali) {
       setMessaggio("I turni sono finiti.");
       return;
     }
-
     const accoppiamenti =
       torneo.formato === "girone"
         ? generaAccoppiamentiGirone(giocatori, prossimoTurno)
         : torneo.formato === "eliminazione"
           ? generaAccoppiamentiEliminazione(giocatori, partite, prossimoTurno)
           : generaAccoppiamentiSvizzero(giocatori, partite, prossimoTurno);
-
     const supabase = createClient();
     const { error } = await supabase.from("matches").insert(
       accoppiamenti.map((accoppiamento, indice) => ({
@@ -515,17 +675,14 @@ function TorneoPageInterna() {
         risultato: accoppiamento.risultato,
       }))
     );
-
     if (error) {
       setMessaggio("Errore: " + error.message);
       return;
     }
-
     await supabase
       .from("tournaments")
       .update({ stato: "in_corso" })
       .eq("id", torneo.id);
-
     setTurnoVisto(prossimoTurno);
     carica();
   }
@@ -536,18 +693,18 @@ function TorneoPageInterna() {
       .from("matches")
       .update({ risultato: risultato || null })
       .eq("id", partita.id);
-
     if (error) {
       setMessaggio("Errore: " + error.message);
       return;
     }
-
     carica();
   }
 
   const inputClass =
     "mt-1 w-full rounded-md border border-neutral-300 bg-white px-3 py-2";
   const labelClass = "block text-sm font-medium";
+  const pulsanteCsvClass =
+    "rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm";
 
   if (!torneo) {
     return (
@@ -566,20 +723,15 @@ function TorneoPageInterna() {
       : ultimoTurno === 0
         ? "Genera Turno 1"
         : `Genera Turno ${ultimoTurno + 1}`;
-          return (
+
+  return (
     <main className="min-h-screen bg-neutral-50 text-neutral-900">
       <header className="border-b border-neutral-200 bg-white">
         <div className="mx-auto flex max-w-5xl items-center justify-between px-6 py-4">
-          <a href="/dashboard" className="text-lg font-semibold">
-            Arbiter
-          </a>
+          <a href="/dashboard" className="text-lg font-semibold">Arbiter</a>
           {mioProfilo && (
             <a href="/profilo" title="Il tuo profilo">
-              <Avatar
-                fotoUrl={mioProfilo.foto_url}
-                nome={mioProfilo.nome}
-                cognome={mioProfilo.cognome}
-              />
+              <Avatar fotoUrl={mioProfilo.foto_url} nome={mioProfilo.nome} cognome={mioProfilo.cognome} />
             </a>
           )}
         </div>
@@ -588,9 +740,7 @@ function TorneoPageInterna() {
       <div className="mx-auto max-w-5xl px-6 py-16">
         <p className="text-sm uppercase tracking-widest text-neutral-500">
           {nomiFormato[torneo.formato] ?? torneo.formato}
-          {torneo.formato === "eliminazione"
-            ? ""
-            : ` · ${torneo.turni} turni`}
+          {torneo.formato === "eliminazione" ? "" : ` · ${torneo.turni} turni`}
           {torneo.luogo ? ` · ${torneo.luogo}` : ""}
           {torneo.data ? ` · ${torneo.data}` : ""}
           {torneo.ora ? ` · ${torneo.ora.slice(0, 5)}` : ""}
@@ -599,13 +749,7 @@ function TorneoPageInterna() {
         <div className="mt-3 flex items-start justify-between gap-4">
           <h1 className="text-4xl font-semibold">{torneo.nome}</h1>
           {sonoCreatore && (
-            <button
-              onClick={apriImpostazioni}
-              title="Impostazioni torneo"
-              className="rounded-full border border-neutral-300 bg-white px-4 py-2 text-lg"
-            >
-              ⚙
-            </button>
+            <button onClick={apriImpostazioni} title="Impostazioni torneo" className="rounded-full border border-neutral-300 bg-white px-4 py-2 text-lg">⚙</button>
           )}
         </div>
         {ruoloTorneo && (
@@ -615,71 +759,33 @@ function TorneoPageInterna() {
           </p>
         )}
         <div className="mt-6 flex flex-wrap gap-3">
-          <a
-            href={`/tornei/${torneo.id}/locandina`}
-            className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm"
-          >
-            Genera locandina
-          </a>
+          <a href={`/tornei/${torneo.id}/locandina`} className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm">Genera locandina</a>
           {puoOrganizzare && (
-            <a
-              href={`/tornei/${torneo.id}/invita`}
-              className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm"
-            >
-              Invita
-            </a>
+            <a href={`/tornei/${torneo.id}/invita`} className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm">Invita</a>
           )}
-          <a
-            href="/dashboard"
-            className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm"
-          >
-            Torna ai tuoi tornei
-          </a>
+          <a href="/dashboard" className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm">Torna ai tuoi tornei</a>
         </div>
 
         {messaggio && <p className="mt-4 text-sm text-neutral-700">{messaggio}</p>}
 
         {puoOrganizzare && (
           <details className="mt-10 rounded-lg border border-neutral-200 bg-white p-6">
-            <summary className="cursor-pointer text-xl font-semibold">
-              Staff del torneo ({staffOrdinato.length})
-            </summary>
+            <summary className="cursor-pointer text-xl font-semibold">Staff del torneo ({staffOrdinato.length})</summary>
             <div className="mt-5 space-y-3">
               {staffOrdinato.length === 0 ? (
-                <p className="text-sm text-neutral-600">
-                  Nessuno staff ancora. Invita arbitri e organizzatori.
-                </p>
+                <p className="text-sm text-neutral-600">Nessuno staff ancora. Invita arbitri e organizzatori.</p>
               ) : (
                 staffOrdinato.map((membro) => (
-                  <div
-                    key={membro.user_id}
-                    className="flex items-center justify-between gap-3 rounded-md border border-neutral-100 p-3"
-                  >
+                  <div key={membro.user_id} className="flex items-center justify-between gap-3 rounded-md border border-neutral-100 p-3">
                     <div className="flex items-center gap-3">
-                      <Avatar
-                        fotoUrl={membro.foto_url}
-                        nome={membro.nome}
-                        cognome={membro.cognome}
-                        dimensione="h-11 w-11"
-                      />
+                      <Avatar fotoUrl={membro.foto_url} nome={membro.nome} cognome={membro.cognome} dimensione="h-11 w-11" />
                       <div>
-                        <p className="font-medium">
-                          {membro.nome} {membro.cognome}
-                          {membro.user_id === mioId ? " · Tu" : ""}
-                        </p>
-                        <p className="text-sm text-neutral-500">
-                          {membro.creatore ? "Proprietario · " : ""}
-                          {nomiRuolo[membro.ruolo_torneo] ?? membro.ruolo_torneo}
-                        </p>
+                        <p className="font-medium">{membro.nome} {membro.cognome}{membro.user_id === mioId ? " · Tu" : ""}</p>
+                        <p className="text-sm text-neutral-500">{membro.creatore ? "Proprietario · " : ""}{nomiRuolo[membro.ruolo_torneo] ?? membro.ruolo_torneo}</p>
                       </div>
                     </div>
                     {!membro.creatore && membro.user_id !== mioId && (
-                      <button
-                        onClick={() => setMembroDaRimuovere(membro)}
-                        className="rounded-md border border-red-300 bg-white px-3 py-1 text-sm text-red-700"
-                      >
-                        Rimuovi
-                      </button>
+                      <button onClick={() => setMembroDaRimuovere(membro)} className="rounded-md border border-red-300 bg-white px-3 py-1 text-sm text-red-700">Rimuovi</button>
                     )}
                   </div>
                 ))
@@ -689,7 +795,10 @@ function TorneoPageInterna() {
         )}
 
         <section id="classifica" className="mt-14">
-          <h2 className="text-2xl font-semibold">Classifica</h2>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-2xl font-semibold">Classifica</h2>
+            <button onClick={() => setExportAperto("classifica")} className={pulsanteCsvClass}>Scarica CSV</button>
+          </div>
           <div className="mt-6 overflow-x-auto rounded-lg border border-neutral-200 bg-white">
             <table className="w-full text-left text-sm">
               <thead className="border-b border-neutral-200 text-neutral-500">
@@ -704,14 +813,9 @@ function TorneoPageInterna() {
               </thead>
               <tbody>
                 {classifica.map((riga, indice) => (
-                  <tr
-                    key={riga.giocatore.id}
-                    className="border-b border-neutral-100 last:border-0"
-                  >
+                  <tr key={riga.giocatore.id} className="border-b border-neutral-100 last:border-0">
                     <td className="px-4 py-3">{indice + 1}</td>
-                    <td className="px-4 py-3 font-medium">
-                      {riga.giocatore.cognome} {riga.giocatore.nome}
-                    </td>
+                    <td className="px-4 py-3 font-medium">{riga.giocatore.cognome} {riga.giocatore.nome}</td>
                     <td className="px-4 py-3">{riga.giocatore.elo ?? "—"}</td>
                     <td className="px-4 py-3 font-semibold">{riga.punti}</td>
                     <td className="px-4 py-3">{riga.buchholz}</td>
@@ -722,50 +826,27 @@ function TorneoPageInterna() {
             </table>
           </div>
         </section>
-                <section className="mt-14">
+
+        <section className="mt-14">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <h2 className="text-2xl font-semibold">
-              {ultimoTurno === 0
-                ? "Accoppiamenti"
-                : `Turno ${turnoMostrato} di ${turniTotali}`}
+              {ultimoTurno === 0 ? "Accoppiamenti" : `Turno ${turnoMostrato} di ${turniTotali}`}
             </h2>
             <div className="flex flex-wrap gap-2">
+              <button onClick={() => setExportAperto("accoppiamenti")} className="rounded-md border border-neutral-300 bg-white px-4 py-3 text-sm">Scarica CSV</button>
               {puoArbitrare && ultimoTurno > 0 && (
-                <button
-                  onClick={() => setEliminaTurnoAperto(true)}
-                  className="rounded-md border border-red-300 bg-white px-4 py-3 text-sm text-red-700"
-                >
-                  Elimina ultimo turno
-                </button>
+                <button onClick={() => setEliminaTurnoAperto(true)} className="rounded-md border border-red-300 bg-white px-4 py-3 text-sm text-red-700">Elimina ultimo turno</button>
               )}
               {puoOrganizzare && ultimoTurno > 0 && (
-                <button
-                  onClick={() => setAnnullaTorneoAperto(true)}
-                  className="rounded-md border border-red-300 bg-white px-4 py-3 text-sm text-red-700"
-                >
-                  Annulla torneo
-                </button>
+                <button onClick={() => setAnnullaTorneoAperto(true)} className="rounded-md border border-red-300 bg-white px-4 py-3 text-sm text-red-700">Annulla torneo</button>
               )}
               {torneoFinito ? (
-                <a
-                  href="#classifica"
-                  className="rounded-md bg-neutral-900 px-5 py-3 text-white"
-                >
-                  {testoPulsanteTurno}
-                </a>
+                <button onClick={() => setClassificaFinaleAperta(true)} className="rounded-md bg-neutral-900 px-5 py-3 text-white">{testoPulsanteTurno}</button>
               ) : puoArbitrare ? (
-                <button
-                  onClick={generaTurno}
-                  disabled={risultatiMancanti}
-                  className="rounded-md bg-neutral-900 px-5 py-3 text-white disabled:opacity-50"
-                >
-                  {testoPulsanteTurno}
-                </button>
+                <button onClick={generaTurno} disabled={risultatiMancanti} className="rounded-md bg-neutral-900 px-5 py-3 text-white disabled:opacity-50">{testoPulsanteTurno}</button>
               ) : (
                 <span className="rounded-md border border-neutral-300 bg-white px-5 py-3 text-sm text-neutral-600">
-                  {risultatiMancanti
-                    ? `Turno ${ultimoTurno} in corso`
-                    : "In attesa dell'arbitro"}
+                  {risultatiMancanti ? `Turno ${ultimoTurno} in corso` : "In attesa dell'arbitro"}
                 </span>
               )}
             </div>
@@ -773,37 +854,11 @@ function TorneoPageInterna() {
 
           {ultimoTurno > 0 && (
             <div className="mt-5 flex flex-wrap items-center gap-2">
-              <button
-                onClick={() => setTurnoVisto(Math.max(1, turnoMostrato - 1))}
-                disabled={turnoMostrato <= 1}
-                className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm disabled:opacity-40"
-              >
-                ← Turno precedente
-              </button>
-              {Array.from({ length: ultimoTurno }, (_, indice) => indice + 1).map(
-                (turno) => (
-                  <button
-                    key={turno}
-                    onClick={() => setTurnoVisto(turno)}
-                    className={
-                      turno === turnoMostrato
-                        ? "rounded-md bg-neutral-900 px-4 py-2 text-sm text-white"
-                        : "rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm"
-                    }
-                  >
-                    Turno {turno}
-                  </button>
-                )
-              )}
-              <button
-                onClick={() =>
-                  setTurnoVisto(Math.min(ultimoTurno, turnoMostrato + 1))
-                }
-                disabled={turnoMostrato >= ultimoTurno}
-                className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm disabled:opacity-40"
-              >
-                Turno successivo →
-              </button>
+              <button onClick={() => setTurnoVisto(Math.max(1, turnoMostrato - 1))} disabled={turnoMostrato <= 1} className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm disabled:opacity-40">← Turno precedente</button>
+              {Array.from({ length: ultimoTurno }, (_, indice) => indice + 1).map((turno) => (
+                <button key={turno} onClick={() => setTurnoVisto(turno)} className={turno === turnoMostrato ? "rounded-md bg-neutral-900 px-4 py-2 text-sm text-white" : "rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm"}>Turno {turno}</button>
+              ))}
+              <button onClick={() => setTurnoVisto(Math.min(ultimoTurno, turnoMostrato + 1))} disabled={turnoMostrato >= ultimoTurno} className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm disabled:opacity-40">Turno successivo →</button>
             </div>
           )}
 
@@ -811,147 +866,74 @@ function TorneoPageInterna() {
             {partiteTurnoMostrato.length === 0 ? (
               <p className="text-neutral-600">
                 Nessun turno generato ancora.
-                {puoArbitrare
-                  ? " Aggiungi i giocatori e genera il Turno 1."
-                  : " L'arbitro deve generare il Turno 1."}
+                {puoArbitrare ? " Aggiungi i giocatori e genera il Turno 1." : " L'arbitro deve generare il Turno 1."}
               </p>
             ) : (
               partiteTurnoMostrato.map((partita) => (
-                <div
-                  key={partita.id}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-neutral-200 bg-white p-4"
-                >
+                <div key={partita.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-neutral-200 bg-white p-4">
                   <p className="font-medium">
-                    Scacchiera {partita.scacchiera}:{" "}
-                    {nomeGiocatore(
-                      partita.bianco_id
-                        ? giocatoriPerId.get(partita.bianco_id)
-                        : undefined
-                    )}{" "}
-                    —{" "}
-                    {partita.risultato === "bye"
-                      ? "Bye"
-                      : nomeGiocatore(
-                          partita.nero_id
-                            ? giocatoriPerId.get(partita.nero_id)
-                            : undefined
-                        )}
+                    Scacchiera {partita.scacchiera}: {nomeGiocatore(partita.bianco_id ? giocatoriPerId.get(partita.bianco_id) : undefined)} — {partita.risultato === "bye" ? "Bye" : nomeGiocatore(partita.nero_id ? giocatoriPerId.get(partita.nero_id) : undefined)}
                   </p>
                   {partita.risultato === "bye" ? (
-                    <span className="text-sm text-neutral-600">
-                      Passa il turno
-                    </span>
+                    <span className="text-sm text-neutral-600">Passa il turno</span>
                   ) : puoArbitrare ? (
-                    <select
-                      value={partita.risultato ?? ""}
-                      onChange={(e) => salvaRisultato(partita, e.target.value)}
-                      className="rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm"
-                    >
+                    <select value={partita.risultato ?? ""} onChange={(e) => salvaRisultato(partita, e.target.value)} className="rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm">
                       <option value="">Risultato</option>
-                      {(torneo.formato === "eliminazione"
-                        ? risultatiEliminazione
-                        : risultatiPossibili
-                      ).map((risultato) => (
-                        <option key={risultato} value={risultato}>
-                          {risultato}
-                        </option>
+                      {(torneo.formato === "eliminazione" ? risultatiEliminazione : risultatiPossibili).map((risultato) => (
+                        <option key={risultato} value={risultato}>{risultato}</option>
                       ))}
                     </select>
                   ) : (
-                    <span className="text-sm font-medium text-neutral-700">
-                      {partita.risultato ?? "Da giocare"}
-                    </span>
+                    <span className="text-sm font-medium text-neutral-700">{partita.risultato ?? "Da giocare"}</span>
                   )}
                 </div>
               ))
             )}
           </div>
         </section>
-                <section className="mt-14">
-          <h2 className="text-2xl font-semibold">
-            Giocatori ({giocatori.length})
-          </h2>
+
+        <section className="mt-14">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-2xl font-semibold">Giocatori ({giocatori.length})</h2>
+            <button onClick={() => setExportAperto("giocatori")} className={pulsanteCsvClass}>Scarica CSV</button>
+          </div>
 
           {puoOrganizzare ? (
-            <form
-              onSubmit={aggiungi}
-              className="mt-6 grid gap-4 rounded-lg border border-neutral-200 bg-white p-6 sm:grid-cols-2"
-            >
+            <form onSubmit={aggiungi} className="mt-6 grid gap-4 rounded-lg border border-neutral-200 bg-white p-6 sm:grid-cols-2">
               <div>
                 <label className={labelClass}>Nome</label>
-                <input
-                  required
-                  value={nome}
-                  onChange={(e) => setNome(e.target.value)}
-                  className={inputClass}
-                />
+                <input required value={nome} onChange={(e) => setNome(e.target.value)} className={inputClass} />
               </div>
               <div>
                 <label className={labelClass}>Cognome</label>
-                <input
-                  required
-                  value={cognome}
-                  onChange={(e) => setCognome(e.target.value)}
-                  className={inputClass}
-                />
+                <input required value={cognome} onChange={(e) => setCognome(e.target.value)} className={inputClass} />
               </div>
               <div>
                 <label className={labelClass}>Elo</label>
-                <input
-                  type="number"
-                  value={elo}
-                  onChange={(e) => setElo(e.target.value)}
-                  placeholder="1600"
-                  className={inputClass}
-                />
+                <input type="number" value={elo} onChange={(e) => setElo(e.target.value)} placeholder="1600" className={inputClass} />
               </div>
               <div>
                 <label className={labelClass}>Titolo</label>
-                <input
-                  value={titolo}
-                  onChange={(e) => setTitolo(e.target.value)}
-                  placeholder="CM, FM, IM..."
-                  className={inputClass}
-                />
+                <input value={titolo} onChange={(e) => setTitolo(e.target.value)} placeholder="CM, FM, IM..." className={inputClass} />
               </div>
               <div>
                 <label className={labelClass}>Categoria</label>
-                <input
-                  value={categoria}
-                  onChange={(e) => setCategoria(e.target.value)}
-                  placeholder="U16, Over 65..."
-                  className={inputClass}
-                />
+                <input value={categoria} onChange={(e) => setCategoria(e.target.value)} placeholder="U16, Over 65..." className={inputClass} />
               </div>
               <div>
                 <label className={labelClass}>Club</label>
-                <input
-                  value={club}
-                  onChange={(e) => setClub(e.target.value)}
-                  className={inputClass}
-                />
+                <input value={club} onChange={(e) => setClub(e.target.value)} className={inputClass} />
               </div>
               <label className="flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={quotaPagata}
-                  onChange={(e) => setQuotaPagata(e.target.checked)}
-                />
+                <input type="checkbox" checked={quotaPagata} onChange={(e) => setQuotaPagata(e.target.checked)} />
                 Quota pagata
               </label>
-              <button
-                type="submit"
-                disabled={caricamento}
-                className="rounded-md bg-neutral-900 px-5 py-3 text-white disabled:opacity-50"
-              >
+              <button type="submit" disabled={caricamento} className="rounded-md bg-neutral-900 px-5 py-3 text-white disabled:opacity-50">
                 {caricamento ? "Aggiunta..." : "Aggiungi giocatore"}
               </button>
             </form>
           ) : (
-            <p className="mt-4 text-sm text-neutral-600">
-              Come arbitro puoi vedere i giocatori, ma non aggiungerli o
-              modificarli.
-            </p>
+            <p className="mt-4 text-sm text-neutral-600">Come arbitro puoi vedere i giocatori, ma non aggiungerli o modificarli.</p>
           )}
 
           <div className="mt-8 space-y-3">
@@ -959,15 +941,9 @@ function TorneoPageInterna() {
               <p className="text-neutral-600">Nessun giocatore ancora.</p>
             ) : (
               giocatori.map((giocatore, indice) => (
-                <div
-                  key={giocatore.id}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-neutral-200 bg-white p-4"
-                >
+                <div key={giocatore.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-neutral-200 bg-white p-4">
                   <div>
-                    <p className="font-medium">
-                      {indice + 1}. {giocatore.cognome} {giocatore.nome}
-                      {giocatore.titolo ? ` (${giocatore.titolo})` : ""}
-                    </p>
+                    <p className="font-medium">{indice + 1}. {giocatore.cognome} {giocatore.nome}{giocatore.titolo ? ` (${giocatore.titolo})` : ""}</p>
                     <p className="text-sm text-neutral-600">
                       {giocatore.elo ? `Elo ${giocatore.elo}` : "Senza Elo"}
                       {giocatore.categoria ? ` · ${giocatore.categoria}` : ""}
@@ -977,20 +953,10 @@ function TorneoPageInterna() {
                   </div>
                   {puoOrganizzare && (
                     <div className="flex gap-2">
-                      <button
-                        onClick={() => cambiaQuota(giocatore)}
-                        className="rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm"
-                      >
-                        {giocatore.quota_pagata
-                          ? "Quota pagata ✓"
-                          : "Quota da pagare"}
+                      <button onClick={() => cambiaQuota(giocatore)} className="rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm">
+                        {giocatore.quota_pagata ? "Quota pagata ✓" : "Quota da pagare"}
                       </button>
-                      <button
-                        onClick={() => setGiocatoreDaEliminare(giocatore)}
-                        className="rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm"
-                      >
-                        Elimina
-                      </button>
+                      <button onClick={() => setGiocatoreDaEliminare(giocatore)} className="rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm">Elimina</button>
                     </div>
                   )}
                 </div>
@@ -999,211 +965,175 @@ function TorneoPageInterna() {
           </div>
         </section>
       </div>
-            {impostazioniAperte && (
-        <div className="fixed inset-0 z-50 overflow-y-auto bg-black/50 px-4 py-10">
-          <form
-            onSubmit={salvaImpostazioni}
-            className="mx-auto grid w-full max-w-2xl gap-5 rounded-lg bg-white p-6 shadow-xl sm:grid-cols-2"
-          >
-            <h2 className="text-xl font-semibold sm:col-span-2">
-              Impostazioni torneo
-            </h2>
 
-            <div className="sm:col-span-2">
-              <label className={labelClass}>Nome del torneo</label>
-              <input
-                required
-                value={modNome}
-                onChange={(e) => setModNome(e.target.value)}
-                className={inputClass}
-              />
+      {classificaFinaleAperta && (
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-black/50 px-4 py-10">
+          <div className="mx-auto w-full max-w-2xl rounded-lg bg-white p-6 shadow-xl">
+            <p className="text-sm uppercase tracking-widest text-neutral-500">{torneo.nome}</p>
+            <h2 className="mt-2 text-3xl font-semibold">Classifica finale</h2>
+
+            {classifica[0] && (
+              <div className="mt-6 rounded-lg bg-neutral-900 p-5 text-white">
+                <p className="text-sm uppercase tracking-widest text-neutral-300">Vincitore</p>
+                <p className="mt-2 text-2xl font-semibold">
+                  {classifica[0].giocatore.cognome} {classifica[0].giocatore.nome}
+                </p>
+                <p className="mt-1 text-sm text-neutral-300">
+                  {classifica[0].punti} punti · Buchholz {classifica[0].buchholz} · {classifica[0].vittorie} vittorie
+                </p>
+              </div>
+            )}
+
+            <div className="mt-6 overflow-x-auto rounded-lg border border-neutral-200">
+              <table className="w-full text-left text-sm">
+                <thead className="border-b border-neutral-200 text-neutral-500">
+                  <tr>
+                    <th className="px-4 py-3">#</th>
+                    <th className="px-4 py-3">Giocatore</th>
+                    <th className="px-4 py-3">Elo</th>
+                    <th className="px-4 py-3">Punti</th>
+                    <th className="px-4 py-3">Buchholz</th>
+                    <th className="px-4 py-3">Vittorie</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {classifica.map((riga, indice) => (
+                    <tr key={riga.giocatore.id} className="border-b border-neutral-100 last:border-0">
+                      <td className="px-4 py-3">{indice + 1}</td>
+                      <td className="px-4 py-3 font-medium">{riga.giocatore.cognome} {riga.giocatore.nome}</td>
+                      <td className="px-4 py-3">{riga.giocatore.elo ?? "—"}</td>
+                      <td className="px-4 py-3 font-semibold">{riga.punti}</td>
+                      <td className="px-4 py-3">{riga.buchholz}</td>
+                      <td className="px-4 py-3">{riga.vittorie}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
 
+            <div className="mt-6 flex flex-wrap justify-end gap-3">
+              <button onClick={() => setExportAperto("classifica")} className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm">Scarica CSV</button>
+              <button onClick={() => setClassificaFinaleAperta(false)} className="rounded-md bg-neutral-900 px-4 py-2 text-sm text-white">Chiudi</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+
+      {exportAperto && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 px-4">
+          <div className="w-full max-w-md rounded-lg bg-white p-6 shadow-xl">
+            <h2 className="text-xl font-semibold">Come vuoi scaricarlo?</h2>
+            <p className="mt-2 text-sm text-neutral-600">
+              {exportAperto === "classifica"
+                ? "Classifica"
+                : exportAperto === "accoppiamenti"
+                  ? `Accoppiamenti Turno ${turnoMostrato}`
+                  : "Giocatori"}{" "}
+              di {torneo.nome}
+            </p>
+            <div className="mt-6 grid gap-3">
+              <button onClick={scaricaExportCsv} className="rounded-md bg-neutral-900 px-4 py-3 text-left text-white">
+                <span className="block font-medium">CSV per Excel</span>
+                <span className="block text-sm text-neutral-300">File da aprire e modificare in Excel</span>
+              </button>
+              <button onClick={stampaExportPdf} className="rounded-md border border-neutral-300 bg-white px-4 py-3 text-left">
+                <span className="block font-medium">Stampa / PDF</span>
+                <span className="block text-sm text-neutral-600">Si apre la stampa: puoi stampare o salvare in PDF</span>
+              </button>
+              <button onClick={() => setExportAperto(null)} className="rounded-md px-4 py-2 text-sm text-neutral-600">
+                Annulla
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {impostazioniAperte && (
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-black/50 px-4 py-10">
+          <form onSubmit={salvaImpostazioni} className="mx-auto grid w-full max-w-2xl gap-5 rounded-lg bg-white p-6 shadow-xl sm:grid-cols-2">
+            <h2 className="text-xl font-semibold sm:col-span-2">Impostazioni torneo</h2>
+            <div className="sm:col-span-2">
+              <label className={labelClass}>Nome del torneo</label>
+              <input required value={modNome} onChange={(e) => setModNome(e.target.value)} className={inputClass} />
+            </div>
             <div>
               <label className={labelClass}>Formato</label>
-              <select
-                value={modFormato}
-                onChange={(e) => setModFormato(e.target.value)}
-                disabled={ultimoTurno > 0}
-                className={inputClass}
-              >
+              <select value={modFormato} onChange={(e) => setModFormato(e.target.value)} disabled={ultimoTurno > 0} className={inputClass}>
                 <option value="svizzero">Sistema svizzero</option>
                 <option value="girone">Girone all&apos;italiana</option>
                 <option value="eliminazione">Eliminazione diretta</option>
               </select>
               {ultimoTurno > 0 && (
-                <p className="mt-1 text-xs text-neutral-500">
-                  Formato e turni si cambiano solo prima di generare il Turno 1,
-                  oppure dopo aver annullato il torneo.
-                </p>
+                <p className="mt-1 text-xs text-neutral-500">Formato e turni si cambiano solo prima di generare il Turno 1, oppure dopo aver annullato il torneo.</p>
               )}
             </div>
-
             <div>
               <label className={labelClass}>Turni</label>
-              <input
-                type="number"
-                min={1}
-                value={modTurni}
-                onChange={(e) => setModTurni(Number(e.target.value))}
-                disabled={ultimoTurno > 0}
-                className={inputClass}
-              />
+              <input type="number" min={1} value={modTurni} onChange={(e) => setModTurni(Number(e.target.value))} disabled={ultimoTurno > 0} className={inputClass} />
             </div>
-
             <div>
               <label className={labelClass}>Luogo</label>
-              <input
-                value={modLuogo}
-                onChange={(e) => setModLuogo(e.target.value)}
-                className={inputClass}
-              />
+              <input value={modLuogo} onChange={(e) => setModLuogo(e.target.value)} className={inputClass} />
             </div>
-
             <div>
               <label className={labelClass}>Data</label>
-              <input
-                type="date"
-                min={oggiLocale()}
-                value={modData}
-                onChange={(e) => setModData(e.target.value)}
-                className={inputClass}
-              />
+              <input type="date" min={oggiLocale()} value={modData} onChange={(e) => setModData(e.target.value)} className={inputClass} />
             </div>
-
             <div>
               <label className={labelClass}>Ora di inizio</label>
-              <input
-                type="time"
-                value={modOra}
-                onChange={(e) => setModOra(e.target.value)}
-                className={inputClass}
-              />
+              <input type="time" value={modOra} onChange={(e) => setModOra(e.target.value)} className={inputClass} />
             </div>
-
             <div>
               <label className={labelClass}>Ora di fine indicativa</label>
-              <input
-                type="time"
-                value={modOraFine}
-                onChange={(e) => setModOraFine(e.target.value)}
-                className={inputClass}
-              />
+              <input type="time" value={modOraFine} onChange={(e) => setModOraFine(e.target.value)} className={inputClass} />
             </div>
-
             <div>
               <label className={labelClass}>Quota di iscrizione (€)</label>
-              <input
-                type="number"
-                min={0}
-                step="0.01"
-                value={modQuota}
-                onChange={(e) => setModQuota(e.target.value)}
-                className={inputClass}
-              />
+              <input type="number" min={0} step="0.01" value={modQuota} onChange={(e) => setModQuota(e.target.value)} className={inputClass} />
             </div>
-
             <div>
               <label className={labelClass}>Tempo di riflessione</label>
-              <input
-                value={modTempo}
-                onChange={(e) => setModTempo(e.target.value)}
-                className={inputClass}
-              />
+              <input value={modTempo} onChange={(e) => setModTempo(e.target.value)} className={inputClass} />
             </div>
-
             <div className="sm:col-span-2">
               <label className={labelClass}>Premi</label>
-              <input
-                value={modPremi}
-                onChange={(e) => setModPremi(e.target.value)}
-                className={inputClass}
-              />
+              <input value={modPremi} onChange={(e) => setModPremi(e.target.value)} className={inputClass} />
             </div>
-
             <div>
               <label className={labelClass}>Scadenza iscrizioni</label>
-              <input
-                type="date"
-                value={modScadenza}
-                onChange={(e) => setModScadenza(e.target.value)}
-                className={inputClass}
-              />
+              <input type="date" value={modScadenza} onChange={(e) => setModScadenza(e.target.value)} className={inputClass} />
             </div>
-
             <div>
               <label className={labelClass}>Massimo giocatori</label>
-              <input
-                type="number"
-                min={2}
-                value={modMaxGiocatori}
-                onChange={(e) => setModMaxGiocatori(e.target.value)}
-                className={inputClass}
-              />
+              <input type="number" min={2} value={modMaxGiocatori} onChange={(e) => setModMaxGiocatori(e.target.value)} className={inputClass} />
             </div>
-
             <div className="sm:col-span-2">
               <label className={labelClass}>Contatto per iscriversi</label>
-              <input
-                value={modContatto}
-                onChange={(e) => setModContatto(e.target.value)}
-                className={inputClass}
-              />
+              <input value={modContatto} onChange={(e) => setModContatto(e.target.value)} className={inputClass} />
             </div>
-
             <div className="sm:col-span-2">
               <label className={labelClass}>Note</label>
-              <textarea
-                value={modNote}
-                onChange={(e) => setModNote(e.target.value)}
-                className={inputClass}
-                rows={3}
-              />
+              <textarea value={modNote} onChange={(e) => setModNote(e.target.value)} className={inputClass} rows={3} />
             </div>
-
             <div className="flex justify-end gap-3 sm:col-span-2">
-              <button
-                type="button"
-                onClick={() => setImpostazioniAperte(false)}
-                className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm"
-              >
-                Annulla
-              </button>
-              <button
-                type="submit"
-                className="rounded-md bg-neutral-900 px-4 py-2 text-sm text-white"
-              >
-                Salva modifiche
-              </button>
+              <button type="button" onClick={() => setImpostazioniAperte(false)} className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm">Annulla</button>
+              <button type="submit" className="rounded-md bg-neutral-900 px-4 py-2 text-sm text-white">Salva modifiche</button>
             </div>
           </form>
         </div>
       )}
-            {membroDaRimuovere && (
+
+      {membroDaRimuovere && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4">
           <div className="w-full max-w-md rounded-lg bg-white p-6 shadow-xl">
             <h2 className="text-xl font-semibold">Rimuovere dallo staff?</h2>
             <p className="mt-3 text-sm text-neutral-600">
-              Stai per rimuovere{" "}
-              <strong>
-                {membroDaRimuovere.nome} {membroDaRimuovere.cognome}
-              </strong>{" "}
-              dallo staff. Il torneo sparirà dalla sua dashboard e non potrà
-              più entrarci.
+              Stai per rimuovere <strong>{membroDaRimuovere.nome} {membroDaRimuovere.cognome}</strong> dallo staff. Il torneo sparirà dalla sua dashboard e non potrà più entrarci.
             </p>
             <div className="mt-6 flex justify-end gap-3">
-              <button
-                onClick={() => setMembroDaRimuovere(null)}
-                className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm"
-              >
-                Annulla
-              </button>
-              <button
-                onClick={confermaRimuoviDalloStaff}
-                className="rounded-md bg-red-600 px-4 py-2 text-sm text-white"
-              >
-                Rimuovi
-              </button>
+              <button onClick={() => setMembroDaRimuovere(null)} className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm">Annulla</button>
+              <button onClick={confermaRimuoviDalloStaff} className="rounded-md bg-red-600 px-4 py-2 text-sm text-white">Rimuovi</button>
             </div>
           </div>
         </div>
@@ -1214,25 +1144,11 @@ function TorneoPageInterna() {
           <div className="w-full max-w-md rounded-lg bg-white p-6 shadow-xl">
             <h2 className="text-xl font-semibold">Eliminare questo giocatore?</h2>
             <p className="mt-3 text-sm text-neutral-600">
-              Stai per eliminare{" "}
-              <strong>
-                {giocatoreDaEliminare.cognome} {giocatoreDaEliminare.nome}
-              </strong>{" "}
-              dal torneo. Non si può annullare.
+              Stai per eliminare <strong>{giocatoreDaEliminare.cognome} {giocatoreDaEliminare.nome}</strong> dal torneo. Non si può annullare.
             </p>
             <div className="mt-6 flex justify-end gap-3">
-              <button
-                onClick={() => setGiocatoreDaEliminare(null)}
-                className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm"
-              >
-                Annulla
-              </button>
-              <button
-                onClick={confermaEliminaGiocatore}
-                className="rounded-md bg-red-600 px-4 py-2 text-sm text-white"
-              >
-                Elimina giocatore
-              </button>
+              <button onClick={() => setGiocatoreDaEliminare(null)} className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm">Annulla</button>
+              <button onClick={confermaEliminaGiocatore} className="rounded-md bg-red-600 px-4 py-2 text-sm text-white">Elimina giocatore</button>
             </div>
           </div>
         </div>
@@ -1243,23 +1159,11 @@ function TorneoPageInterna() {
           <div className="w-full max-w-md rounded-lg bg-white p-6 shadow-xl">
             <h2 className="text-xl font-semibold">Annullare il torneo?</h2>
             <p className="mt-3 text-sm text-neutral-600">
-              Verranno cancellati tutti i turni generati e tutti i risultati di{" "}
-              <strong>{torneo.nome}</strong>. Giocatori e staff restano, e il
-              torneo torna in bozza. Non si può annullare.
+              Verranno cancellati tutti i turni generati e tutti i risultati di <strong>{torneo.nome}</strong>. Giocatori e staff restano, e il torneo torna in bozza. Non si può annullare.
             </p>
             <div className="mt-6 flex justify-end gap-3">
-              <button
-                onClick={() => setAnnullaTorneoAperto(false)}
-                className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm"
-              >
-                Indietro
-              </button>
-              <button
-                onClick={confermaAnnullaTorneo}
-                className="rounded-md bg-red-600 px-4 py-2 text-sm text-white"
-              >
-                Annulla torneo
-              </button>
+              <button onClick={() => setAnnullaTorneoAperto(false)} className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm">Indietro</button>
+              <button onClick={confermaAnnullaTorneo} className="rounded-md bg-red-600 px-4 py-2 text-sm text-white">Annulla torneo</button>
             </div>
           </div>
         </div>
@@ -1268,27 +1172,13 @@ function TorneoPageInterna() {
       {eliminaTurnoAperto && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4">
           <div className="w-full max-w-md rounded-lg bg-white p-6 shadow-xl">
-            <h2 className="text-xl font-semibold">
-              Eliminare il Turno {ultimoTurno}?
-            </h2>
+            <h2 className="text-xl font-semibold">Eliminare il Turno {ultimoTurno}?</h2>
             <p className="mt-3 text-sm text-neutral-600">
-              Verranno cancellati accoppiamenti e risultati del{" "}
-              <strong>Turno {ultimoTurno}</strong>. I turni precedenti restano
-              intatti. Non si può annullare.
+              Verranno cancellati accoppiamenti e risultati del <strong>Turno {ultimoTurno}</strong>. I turni precedenti restano intatti. Non si può annullare.
             </p>
             <div className="mt-6 flex justify-end gap-3">
-              <button
-                onClick={() => setEliminaTurnoAperto(false)}
-                className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm"
-              >
-                Indietro
-              </button>
-              <button
-                onClick={confermaEliminaUltimoTurno}
-                className="rounded-md bg-red-600 px-4 py-2 text-sm text-white"
-              >
-                Elimina turno
-              </button>
+              <button onClick={() => setEliminaTurnoAperto(false)} className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm">Indietro</button>
+              <button onClick={confermaEliminaUltimoTurno} className="rounded-md bg-red-600 px-4 py-2 text-sm text-white">Elimina turno</button>
             </div>
           </div>
         </div>

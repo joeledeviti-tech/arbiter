@@ -3,6 +3,9 @@ export type GiocatoreBase = {
   nome: string;
   cognome: string;
   elo: number | null;
+  titolo?: string | null;
+  categoria?: string | null;
+  club?: string | null;
   ritirato: boolean;
 };
 
@@ -98,7 +101,6 @@ export function calcolaClassifica(
     return (b.giocatore.elo ?? 0) - (a.giocatore.elo ?? 0);
   });
 }
-
 export type Accoppiamento = {
   bianco_id: string;
   nero_id: string | null;
