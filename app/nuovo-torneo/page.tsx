@@ -20,6 +20,7 @@ export default function NuovoTorneoPage() {
   const [turni, setTurni] = useState(5);
   const [luogo, setLuogo] = useState("");
   const [data, setData] = useState("");
+  const [dataMinima, setDataMinima] = useState("");
   const [ora, setOra] = useState("");
   const [oraFine, setOraFine] = useState("");
   const [quota, setQuota] = useState("");
@@ -33,6 +34,8 @@ export default function NuovoTorneoPage() {
   const [caricamento, setCaricamento] = useState(false);
 
   useEffect(() => {
+    setDataMinima(oggiLocale());
+
     async function caricaRuolo() {
       const supabase = createClient();
       const {
@@ -153,7 +156,8 @@ export default function NuovoTorneoPage() {
       </main>
     );
   }
-    return (
+
+  return (
     <main className="min-h-screen bg-neutral-50 text-neutral-900">
       <div className="mx-auto max-w-3xl px-6 py-16">
         <h1 className="text-4xl font-semibold">Nuovo torneo</h1>
@@ -210,7 +214,7 @@ export default function NuovoTorneoPage() {
             <label className={labelClass}>Data</label>
             <input
               type="date"
-              min={oggiLocale()}
+              min={dataMinima || undefined}
               value={data}
               onChange={(e) => setData(e.target.value)}
               className={inputClass}
