@@ -46,6 +46,7 @@ type Torneo = {
   premi_categoria: boolean;
   premi_senza_elo: boolean;
   premi_fascia_elo: number | null;
+  premi_lista: PremioLista[] | null;
 };
 
 type Giocatore = {
@@ -68,6 +69,31 @@ type Partita = {
   nero_id: string | null;
   risultato: string | null;
 };
+
+type PremioLista = {
+  tipo: string;
+  dettaglio: string;
+  descrizione: string;
+};
+
+const tipiPremio: Record<string, string> = {
+  posto1: "1° classificato",
+  posto2: "2° classificato",
+  posto3: "3° classificato",
+  posto4: "4° classificato",
+  posto5: "5° classificato",
+  categoria: "Miglior giocatore di categoria",
+  fascia: "Miglior giocatore sotto fascia Elo",
+  senza_elo: "Miglior giocatore senza Elo",
+};
+
+function nomePremio(premio: PremioLista) {
+  if (premio.tipo === "categoria")
+    return `Miglior ${premio.dettaglio || "categoria"}`;
+  if (premio.tipo === "fascia")
+    return `Miglior Elo sotto ${premio.dettaglio || "?"}`;
+  return tipiPremio[premio.tipo] ?? premio.tipo;
+}
 
 type Iscrizione = {
   id: string;
@@ -229,6 +255,7 @@ function TorneoPageInterna() {
   const [modPremiCategoria, setModPremiCategoria] = useState(true);
   const [modPremiSenzaElo, setModPremiSenzaElo] = useState(false);
   const [modPremiFasciaElo, setModPremiFasciaElo] = useState("");
+  const [modPremiLista, setModPremiLista] = useState<PremioLista[]>([]);
 
   const puoArbitrare =
     sonoCreatore || ruoloTorneo === "arbitro" || ruoloTorneo === "entrambi";
@@ -385,89 +412,60 @@ function TorneoPageInterna() {
 
   const vincitoriPremi = useMemo(() => {
     if (!torneo) return [];
+    const lista = torneo.premi_lista ?? [];
     const premi: Array<{ premio: string; giocatore: (typeof classifica)[number]["giocatore"]; punti: number }> = [];
     const giaPremiati = new Set<string>();
     const puoVincere = (id: string) =>
       torneo.premi_cumulabili || !giaPremiati.has(id);
-    const assegna = (
-      premio: string,
-      righe: typeof classifica
-    ) => {
-      const riga = righe.find((r) => puoVincere(r.giocatore.id));
-      if (!riga) return;
-      premi.push({ premio, giocatore: riga.giocatore, punti: riga.punti });
-      giaPremiati.add(riga.giocatore.id);
-    };
 
-    const posti = torneo.premi_posti_generali ?? 3;
-    for (let posto = 1; posto <= posti; posto++) {
-      const riga = classifica[posto - 1];
-      if (!riga) break;
-      premi.push({
-        premio: posto === 1 ? "Vincitore del torneo" : `${posto}° classificato`,
-        giocatore: riga.giocatore,
-        punti: riga.punti,
-      });
-      giaPremiati.add(riga.giocatore.id);
-    }
-
-    if (torneo.premi_categoria) {
-      const categorie = [
-        ...new Set(
-          classifica
-            .map((r) => r.giocatore.categoria?.trim())
-            .filter((c): c is string => Boolean(c))
-        ),
-      ].sort((a, b) => a.localeCompare(b, "it"));
-      for (const categoria of categorie) {
-        assegna(
-          `Miglior ${categoria}`,
-          classifica.filter((r) => r.giocatore.categoria?.trim() === categoria)
+    for (const premio of lista) {
+      let candidati = classifica;
+      if (premio.tipo.startsWith("posto")) {
+        const posto = Number(premio.tipo.replace("posto", ""));
+        candidati = classifica.slice(posto - 1, posto);
+      } else if (premio.tipo === "categoria") {
+        candidati = classifica.filter(
+          (r) =>
+            (r.giocatore.categoria ?? "").toLowerCase() ===
+            premio.dettaglio.trim().toLowerCase()
         );
+      } else if (premio.tipo === "fascia") {
+        const soglia = Number(premio.dettaglio);
+        candidati = classifica.filter(
+          (r) => r.giocatore.elo && r.giocatore.elo < soglia
+        );
+      } else if (premio.tipo === "senza_elo") {
+        candidati = classifica.filter((r) => !r.giocatore.elo);
+      }
+      const vincitore = candidati.find((r) => puoVincere(r.giocatore.id));
+      if (vincitore) {
+        premi.push({
+          premio: premio.descrizione
+            ? `${nomePremio(premio)}: ${premio.descrizione}`
+            : nomePremio(premio),
+          giocatore: vincitore.giocatore,
+          punti: vincitore.punti,
+        });
+        giaPremiati.add(vincitore.giocatore.id);
       }
     }
-
-    if (torneo.premi_senza_elo) {
-      assegna(
-        "Miglior senza Elo",
-        classifica.filter((r) => !r.giocatore.elo)
-      );
-    }
-
-    if (torneo.premi_fascia_elo) {
-      assegna(
-        `Miglior Elo sotto ${torneo.premi_fascia_elo}`,
-        classifica.filter(
-          (r) => r.giocatore.elo && r.giocatore.elo < torneo.premi_fascia_elo!
-        )
-      );
-    }
-
     return premi;
   }, [torneo, classifica]);
 
-  const giocatoriPerId = useMemo(() => {
-    return new Map(giocatori.map((g) => [g.id, g]));
-  }, [giocatori]);
-
-  const ultimoTurno = useMemo(() => {
-    if (partite.length === 0) return 0;
-    return Math.max(...partite.map((p) => p.turno));
-  }, [partite]);
-
-  const turniTotali =
-    torneo?.formato === "eliminazione"
-      ? turniEliminazione(giocatori.filter((g) => !g.ritirato).length)
-      : (torneo?.turni ?? 0);
-
-  const turnoMostrato =
-    turnoVisto === null
-      ? ultimoTurno
-      : Math.min(Math.max(turnoVisto, 1), Math.max(ultimoTurno, 1));
-
-  const partiteTurnoMostrato = partite.filter(
-    (p) => p.turno === turnoMostrato
+  const giocatoriPerId = useMemo(
+    () => new Map(giocatori.map((g) => [g.id, g])),
+    [giocatori]
   );
+
+  const ultimoTurno = useMemo(
+    () => partite.reduce((massimo, partita) => Math.max(massimo, partita.turno), 0),
+    [partite]
+  );
+  const turniTotali = torneo?.turni ?? 0;
+  const turnoMostrato = turnoVisto ?? ultimoTurno;
+  const partiteTurnoMostrato = partite
+    .filter((partita) => partita.turno === turnoMostrato)
+    .sort((a, b) => a.scacchiera - b.scacchiera);
   const partiteUltimoTurno = partite.filter((p) => p.turno === ultimoTurno);
   const risultatiMancanti = partiteUltimoTurno.some((p) => !p.risultato);
   const torneoFinito =
@@ -840,6 +838,7 @@ function TorneoPageInterna() {
     setModPremiCategoria(torneo.premi_categoria ?? true);
     setModPremiSenzaElo(torneo.premi_senza_elo ?? false);
     setModPremiFasciaElo(torneo.premi_fascia_elo?.toString() ?? "");
+    setModPremiLista(torneo.premi_lista ?? []);
     setModTempoPersonalizzato(
       Boolean(torneo.tempo && !tempiDiGioco.includes(torneo.tempo))
     );
@@ -876,7 +875,17 @@ function TorneoPageInterna() {
         ora_fine: modOraFine || null,
         quota: modQuota ? Number(modQuota) : null,
         tempo: modTempo || null,
-        premi: modPremi || null,
+        premi:
+          modPremiLista.length > 0
+            ? modPremiLista
+                .map((premio) =>
+                  premio.descrizione
+                    ? `${nomePremio(premio)}: ${premio.descrizione}`
+                    : nomePremio(premio)
+                )
+                .join(" · ")
+            : modPremi || null,
+        premi_lista: modPremiLista,
         scadenza_iscrizioni: modScadenza || null,
         ora_scadenza_iscrizioni: modOraScadenza || null,
         max_giocatori: modMaxGiocatori ? Number(modMaxGiocatori) : null,
@@ -1689,31 +1698,6 @@ function TorneoPageInterna() {
                 <input value={modTempo} onChange={(e) => setModTempo(e.target.value)} placeholder="Scrivi il tempo di gioco" className={inputClass} />
               )}
             </div>
-            <div className="sm:col-span-2">
-              <label className={labelClass}>Premi</label>
-              <select
-                value={modPremiPersonalizzati ? "personalizzato" : modPremi}
-                onChange={(e) => {
-                  if (e.target.value === "personalizzato") {
-                    setModPremiPersonalizzati(true);
-                    setModPremi("");
-                  } else {
-                    setModPremiPersonalizzati(false);
-                    setModPremi(e.target.value);
-                  }
-                }}
-                className={inputClass}
-              >
-                <option value="">Non indicati</option>
-                {premiPredefiniti.map((opzione) => (
-                  <option key={opzione} value={opzione}>{opzione}</option>
-                ))}
-                <option value="personalizzato">Scrivo io i premi...</option>
-              </select>
-              {modPremiPersonalizzati && (
-                <textarea value={modPremi} onChange={(e) => setModPremi(e.target.value)} placeholder="Esempio: 1° classificato..., 2° classificato..." className={inputClass} rows={3} />
-              )}
-            </div>
             <div>
               <label className={labelClass}>Scadenza iscrizioni</label>
               <input type="date" value={modScadenza} onChange={(e) => setModScadenza(e.target.value)} className={inputClass} />
@@ -1761,38 +1745,93 @@ function TorneoPageInterna() {
               </div>
             </div>
             <div className="rounded-md border border-neutral-200 p-4 sm:col-span-2">
-              <p className="font-medium">Premi automatici</p>
-              <div className="mt-4 grid gap-4 sm:grid-cols-2">
-                <div>
-                  <label className={labelClass}>Premi classifica generale</label>
-                  <select value={modPremiPostiGenerali} onChange={(e) => setModPremiPostiGenerali(Number(e.target.value))} className={inputClass}>
-                    <option value={0}>Nessuno</option>
-                    <option value={1}>Solo il vincitore</option>
-                    <option value={2}>Primi 2</option>
-                    <option value={3}>Primi 3</option>
-                    <option value={5}>Primi 5</option>
-                  </select>
-                </div>
-                <div>
-                  <label className={labelClass}>Premio fascia Elo (sotto)</label>
-                  <input type="number" value={modPremiFasciaElo} onChange={(e) => setModPremiFasciaElo(e.target.value)} placeholder="Esempio 1600, vuoto = nessuno" className={inputClass} />
-                </div>
-                <label className="flex items-center gap-2 text-sm">
-                  <input type="checkbox" checked={modPremiCategoria} onChange={(e) => setModPremiCategoria(e.target.checked)} />
-                  Miglior giocatore per ogni categoria
-                </label>
-                <label className="flex items-center gap-2 text-sm">
-                  <input type="checkbox" checked={modPremiSenzaElo} onChange={(e) => setModPremiSenzaElo(e.target.checked)} />
-                  Miglior giocatore senza Elo
-                </label>
-                <label className="flex items-start gap-2 text-sm sm:col-span-2">
-                  <input type="checkbox" checked={modPremiCumulabili} onChange={(e) => setModPremiCumulabili(e.target.checked)} className="mt-1" />
-                  <span>
-                    Premi cumulabili
-                    <span className="block text-neutral-600">Se non è spuntato, chi vince un premio generale lascia il premio speciale al prossimo.</span>
-                  </span>
-                </label>
+              <p className="font-medium">Premi</p>
+              <p className="mt-1 text-sm text-neutral-600">
+                Una riga per premio: a chi va e cos&apos;è. Il bando si scrive da solo da questa lista.
+              </p>
+              <div className="mt-4 space-y-3">
+                {modPremiLista.map((premio, indice) => (
+                  <div key={indice} className="grid gap-2 sm:grid-cols-[1fr_1fr_1fr_auto]">
+                    <select
+                      value={premio.tipo}
+                      onChange={(e) =>
+                        setModPremiLista((attuali) =>
+                          attuali.map((pr, i) => (i === indice ? { ...pr, tipo: e.target.value } : pr))
+                        )
+                      }
+                      className={inputClass}
+                    >
+                      {Object.entries(tipiPremio).map(([chiave, nome]) => (
+                        <option key={chiave} value={chiave}>{nome}</option>
+                      ))}
+                    </select>
+                    {premio.tipo === "categoria" ? (
+                      <input
+                        value={premio.dettaglio}
+                        onChange={(e) =>
+                          setModPremiLista((attuali) =>
+                            attuali.map((pr, i) => (i === indice ? { ...pr, dettaglio: e.target.value } : pr))
+                          )
+                        }
+                        placeholder="Categoria, es. U16"
+                        className={inputClass}
+                      />
+                    ) : premio.tipo === "fascia" ? (
+                      <input
+                        type="number"
+                        value={premio.dettaglio}
+                        onChange={(e) =>
+                          setModPremiLista((attuali) =>
+                            attuali.map((pr, i) => (i === indice ? { ...pr, dettaglio: e.target.value } : pr))
+                          )
+                        }
+                        placeholder="Sotto Elo, es. 1600"
+                        className={inputClass}
+                      />
+                    ) : (
+                      <span />
+                    )}
+                    <input
+                      value={premio.descrizione}
+                      onChange={(e) =>
+                        setModPremiLista((attuali) =>
+                          attuali.map((pr, i) => (i === indice ? { ...pr, descrizione: e.target.value } : pr))
+                        )
+                      }
+                      placeholder="Cos'è: Coppa, 50 €, cesto..."
+                      className={inputClass}
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setModPremiLista((attuali) => attuali.filter((_, i) => i !== indice))
+                      }
+                      className="rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm"
+                    >
+                      Togli
+                    </button>
+                  </div>
+                ))}
               </div>
+              <button
+                type="button"
+                onClick={() =>
+                  setModPremiLista((attuali) => [
+                    ...attuali,
+                    { tipo: `posto${Math.min(attuali.length + 1, 5)}`, dettaglio: "", descrizione: "" },
+                  ])
+                }
+                className="mt-4 rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm"
+              >
+                + Aggiungi premio
+              </button>
+              <label className="mt-4 flex items-start gap-2 text-sm">
+                <input type="checkbox" checked={modPremiCumulabili} onChange={(e) => setModPremiCumulabili(e.target.checked)} className="mt-1" />
+                <span>
+                  Premi cumulabili
+                  <span className="block text-neutral-600">Se non è spuntato, chi vince un premio lascia gli altri al prossimo.</span>
+                </span>
+              </label>
             </div>
             <div className="rounded-md border border-neutral-200 p-4 sm:col-span-2">
               <label className={labelClass}>Link del torneo</label>

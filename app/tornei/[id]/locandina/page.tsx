@@ -152,6 +152,8 @@ function LocandinaPageInterna() {
   const [torneo, setTorneo] = useState<Torneo | null>(null);
   const [messaggio, setMessaggio] = useState("Caricamento...");
   const [stile, setStile] = useState<Stile>("notte");
+  const [logo, setLogo] = useState<HTMLImageElement | null>(null);
+  const [nomeLogo, setNomeLogo] = useState("");
 
   useEffect(() => {
     async function carica() {
@@ -209,10 +211,27 @@ function LocandinaPageInterna() {
     ctx.fillStyle = tema.accento;
     ctx.fillRect(0, 0, W, 18);
 
+    let spostamento = 0;
+    if (logo) {
+      const altezzaLogo = 170;
+      const larghezzaLogo = Math.min(
+        larghezza,
+        (logo.width / logo.height) * altezzaLogo
+      );
+      ctx.drawImage(
+        logo,
+        (W - larghezzaLogo) / 2,
+        50,
+        larghezzaLogo,
+        altezzaLogo
+      );
+      spostamento = 200;
+    }
+
     ctx.textAlign = "center";
     ctx.fillStyle = tema.accento;
     ctx.font = "700 34px Arial";
-    ctx.fillText("T O R N E O   D I   S C A C C H I", W / 2, 150);
+    ctx.fillText("T O R N E O   D I   S C A C C H I", W / 2, 150 + spostamento);
 
     // Titolo
     ctx.fillStyle = tema.testo;
@@ -225,7 +244,7 @@ function LocandinaPageInterna() {
       dimensioneTitolo -= 8;
     }
 
-    let y = 270;
+    let y = 270 + spostamento;
     for (const riga of righeTitolo) {
       ctx.fillText(riga, W / 2, y);
       y += dimensioneTitolo * 1.08;
@@ -389,7 +408,18 @@ function LocandinaPageInterna() {
 
     ctx.fillStyle = tema.accento;
     ctx.fillRect(0, H - 18, W, 18);
-  }, [torneo, stile]);
+  }, [torneo, stile, logo]);
+
+  function caricaLogo(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const immagine = new Image();
+    immagine.onload = () => {
+      setLogo(immagine);
+      setNomeLogo(file.name);
+    };
+    immagine.src = URL.createObjectURL(file);
+  }
 
   function scarica() {
     const canvas = canvasRef.current;
@@ -429,6 +459,32 @@ function LocandinaPageInterna() {
                   {stili[chiave].nome}
                 </button>
               ))}
+            </div>
+
+            <div className="mt-6 rounded-lg border border-neutral-200 bg-white p-4">
+              <label className="block text-sm font-medium">
+                Logo del circolo o dello sponsor
+              </label>
+              <input
+                type="file"
+                accept="image/*"
+                onChange={caricaLogo}
+                className="mt-2 text-sm"
+              />
+              {nomeLogo && (
+                <div className="mt-3 flex items-center gap-3">
+                  <span className="text-sm text-neutral-600">{nomeLogo}</span>
+                  <button
+                    onClick={() => {
+                      setLogo(null);
+                      setNomeLogo("");
+                    }}
+                    className="rounded-md border border-neutral-300 bg-white px-3 py-1 text-sm"
+                  >
+                    Togli logo
+                  </button>
+                </div>
+              )}
             </div>
 
             <canvas

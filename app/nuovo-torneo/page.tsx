@@ -9,6 +9,31 @@ import {
   tempiDiGioco,
 } from "@/lib/opzioni-locandina";
 
+type PremioLista = {
+  tipo: string;
+  dettaglio: string;
+  descrizione: string;
+};
+
+const tipiPremio: Record<string, string> = {
+  posto1: "1° classificato",
+  posto2: "2° classificato",
+  posto3: "3° classificato",
+  posto4: "4° classificato",
+  posto5: "5° classificato",
+  categoria: "Miglior giocatore di categoria",
+  fascia: "Miglior giocatore sotto fascia Elo",
+  senza_elo: "Miglior giocatore senza Elo",
+};
+
+function nomePremio(premio: PremioLista) {
+  if (premio.tipo === "categoria")
+    return `Miglior ${premio.dettaglio || "categoria"}`;
+  if (premio.tipo === "fascia")
+    return `Miglior Elo sotto ${premio.dettaglio || "?"}`;
+  return tipiPremio[premio.tipo] ?? premio.tipo;
+}
+
 function oggiLocale() {
   const adesso = new Date();
   const anno = adesso.getFullYear();
@@ -43,6 +68,7 @@ export default function NuovoTorneoPage() {
   const [premiCategoria, setPremiCategoria] = useState(true);
   const [premiSenzaElo, setPremiSenzaElo] = useState(false);
   const [premiFasciaElo, setPremiFasciaElo] = useState("");
+  const [premiLista, setPremiLista] = useState<PremioLista[]>([]);
   const [messaggio, setMessaggio] = useState("");
   const [caricamento, setCaricamento] = useState(false);
 
@@ -111,7 +137,17 @@ export default function NuovoTorneoPage() {
         ora_fine: oraFine || null,
         quota: quota ? Number(quota) : null,
         tempo: tempo || null,
-        premi: premi || null,
+        premi:
+          premiLista.length > 0
+            ? premiLista
+                .map((premio) =>
+                  premio.descrizione
+                    ? `${nomePremio(premio)}: ${premio.descrizione}`
+                    : nomePremio(premio)
+                )
+                .join(" · ")
+            : premi || null,
+        premi_lista: premiLista,
         scadenza_iscrizioni: scadenzaIscrizioni || null,
         ora_scadenza_iscrizioni: oraScadenzaIscrizioni || null,
         max_giocatori: maxGiocatori ? Number(maxGiocatori) : null,
@@ -306,37 +342,6 @@ export default function NuovoTorneoPage() {
                   />
                 )}
               </div>
-              <div className="sm:col-span-2">
-                <label className={labelClass}>Premi</label>
-                <select
-                  value={premiPersonalizzati ? "personalizzato" : premi}
-                  onChange={(e) => {
-                    if (e.target.value === "personalizzato") {
-                      setPremiPersonalizzati(true);
-                      setPremi("");
-                    } else {
-                      setPremiPersonalizzati(false);
-                      setPremi(e.target.value);
-                    }
-                  }}
-                  className={inputClass}
-                >
-                  <option value="">Non indicati</option>
-                  {premiPredefiniti.map((opzione) => (
-                    <option key={opzione} value={opzione}>{opzione}</option>
-                  ))}
-                  <option value="personalizzato">Scrivo io i premi...</option>
-                </select>
-                {premiPersonalizzati && (
-                  <textarea
-                    value={premi}
-                    onChange={(e) => setPremi(e.target.value)}
-                    placeholder="Esempio: 1° classificato..., 2° classificato..."
-                    className={inputClass}
-                    rows={3}
-                  />
-                )}
-              </div>
               <div>
                 <label className={labelClass}>Scadenza iscrizioni</label>
                 <input
@@ -406,53 +411,95 @@ export default function NuovoTorneoPage() {
             </div>
           </details>
 
-          <details className="rounded-md border border-neutral-200 p-4 sm:col-span-2">
-            <summary className="cursor-pointer font-medium">
-              Premi automatici
-            </summary>
-            <div className="mt-5 grid gap-4 sm:grid-cols-2">
-              <div>
-                <label className={labelClass}>Premi classifica generale</label>
-                <select
-                  value={premiPostiGenerali}
-                  onChange={(e) => setPremiPostiGenerali(Number(e.target.value))}
-                  className={inputClass}
-                >
-                  <option value={0}>Nessuno</option>
-                  <option value={1}>Solo il vincitore</option>
-                  <option value={2}>Primi 2</option>
-                  <option value={3}>Primi 3</option>
-                  <option value={5}>Primi 5</option>
-                </select>
+            <div className="rounded-md border border-neutral-200 p-4 sm:col-span-2">
+              <p className="font-medium">Premi</p>
+              <p className="mt-1 text-sm text-neutral-600">
+                Una riga per premio: a chi va e cos&apos;è. Il bando si scrive da solo da questa lista.
+              </p>
+              <div className="mt-4 space-y-3">
+                {premiLista.map((premio, indice) => (
+                  <div key={indice} className="grid gap-2 sm:grid-cols-[1fr_1fr_1fr_auto]">
+                    <select
+                      value={premio.tipo}
+                      onChange={(e) =>
+                        setPremiLista((attuali) =>
+                          attuali.map((pr, i) => (i === indice ? { ...pr, tipo: e.target.value } : pr))
+                        )
+                      }
+                      className={inputClass}
+                    >
+                      {Object.entries(tipiPremio).map(([chiave, nome]) => (
+                        <option key={chiave} value={chiave}>{nome}</option>
+                      ))}
+                    </select>
+                    {premio.tipo === "categoria" ? (
+                      <input
+                        value={premio.dettaglio}
+                        onChange={(e) =>
+                          setPremiLista((attuali) =>
+                            attuali.map((pr, i) => (i === indice ? { ...pr, dettaglio: e.target.value } : pr))
+                          )
+                        }
+                        placeholder="Categoria, es. U16"
+                        className={inputClass}
+                      />
+                    ) : premio.tipo === "fascia" ? (
+                      <input
+                        type="number"
+                        value={premio.dettaglio}
+                        onChange={(e) =>
+                          setPremiLista((attuali) =>
+                            attuali.map((pr, i) => (i === indice ? { ...pr, dettaglio: e.target.value } : pr))
+                          )
+                        }
+                        placeholder="Sotto Elo, es. 1600"
+                        className={inputClass}
+                      />
+                    ) : (
+                      <span />
+                    )}
+                    <input
+                      value={premio.descrizione}
+                      onChange={(e) =>
+                        setPremiLista((attuali) =>
+                          attuali.map((pr, i) => (i === indice ? { ...pr, descrizione: e.target.value } : pr))
+                        )
+                      }
+                      placeholder="Cos'è: Coppa, 50 €, cesto..."
+                      className={inputClass}
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPremiLista((attuali) => attuali.filter((_, i) => i !== indice))
+                      }
+                      className="rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm"
+                    >
+                      Togli
+                    </button>
+                  </div>
+                ))}
               </div>
-              <div>
-                <label className={labelClass}>Premio fascia Elo (sotto)</label>
-                <input
-                  type="number"
-                  value={premiFasciaElo}
-                  onChange={(e) => setPremiFasciaElo(e.target.value)}
-                  placeholder="Esempio 1600, vuoto = nessuno"
-                  className={inputClass}
-                />
-              </div>
-              <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" checked={premiCategoria} onChange={(e) => setPremiCategoria(e.target.checked)} />
-                Miglior giocatore per ogni categoria
-              </label>
-              <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" checked={premiSenzaElo} onChange={(e) => setPremiSenzaElo(e.target.checked)} />
-                Miglior giocatore senza Elo
-              </label>
-              <label className="flex items-start gap-2 text-sm sm:col-span-2">
+              <button
+                type="button"
+                onClick={() =>
+                  setPremiLista((attuali) => [
+                    ...attuali,
+                    { tipo: `posto${Math.min(attuali.length + 1, 5)}`, dettaglio: "", descrizione: "" },
+                  ])
+                }
+                className="mt-4 rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm"
+              >
+                + Aggiungi premio
+              </button>
+              <label className="mt-4 flex items-start gap-2 text-sm">
                 <input type="checkbox" checked={premiCumulabili} onChange={(e) => setPremiCumulabili(e.target.checked)} className="mt-1" />
                 <span>
                   Premi cumulabili
-                  <span className="block text-neutral-600">Se non è spuntato, chi vince un premio generale lascia il premio speciale al prossimo.</span>
+                  <span className="block text-neutral-600">Se non è spuntato, chi vince un premio lascia gli altri al prossimo.</span>
                 </span>
               </label>
             </div>
-          </details>
-
           {messaggio && (
             <p className="text-sm text-red-700 sm:col-span-2">{messaggio}</p>
           )}
