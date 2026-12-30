@@ -38,6 +38,7 @@ type Torneo = {
   contatto: string | null;
   note: string | null;
   stato: string;
+  pubblico: boolean;
 };
 
 type Giocatore = {
@@ -151,6 +152,15 @@ function TorneoPageInterna() {
     useState<MembroStaff | null>(null);
   const [giocatoreDaEliminare, setGiocatoreDaEliminare] =
     useState<Giocatore | null>(null);
+  const [giocatoreDaModificare, setGiocatoreDaModificare] =
+    useState<Giocatore | null>(null);
+  const [modNomeGiocatore, setModNomeGiocatore] = useState("");
+  const [modCognomeGiocatore, setModCognomeGiocatore] = useState("");
+  const [modEloGiocatore, setModEloGiocatore] = useState("");
+  const [modTitoloGiocatore, setModTitoloGiocatore] = useState("");
+  const [modCategoriaGiocatore, setModCategoriaGiocatore] = useState("");
+  const [modClubGiocatore, setModClubGiocatore] = useState("");
+  const [modQuotaGiocatore, setModQuotaGiocatore] = useState(false);
   const [annullaTorneoAperto, setAnnullaTorneoAperto] = useState(false);
   const [eliminaTurnoAperto, setEliminaTurnoAperto] = useState(false);
   const [impostazioniAperte, setImpostazioniAperte] = useState(false);
@@ -185,6 +195,7 @@ function TorneoPageInterna() {
   const [modMaxGiocatori, setModMaxGiocatori] = useState("");
   const [modContatto, setModContatto] = useState("");
   const [modNote, setModNote] = useState("");
+  const [modPubblico, setModPubblico] = useState(false);
 
   const puoArbitrare =
     sonoCreatore || ruoloTorneo === "arbitro" || ruoloTorneo === "entrambi";
@@ -493,6 +504,17 @@ function TorneoPageInterna() {
     }, 100);
   }
 
+  async function copiaLinkPubblico() {
+    if (!torneo) return;
+    const link = `${window.location.origin}/pubblico/${torneo.id}`;
+    try {
+      await navigator.clipboard.writeText(link);
+      setMessaggio("Link pubblico copiato: incollalo dove vuoi condividerlo.");
+    } catch {
+      setMessaggio(`Link pubblico: ${link}`);
+    }
+  }
+
   function apriImpostazioni() {
     if (!torneo) return;
     setModNome(torneo.nome);
@@ -509,6 +531,7 @@ function TorneoPageInterna() {
     setModMaxGiocatori(torneo.max_giocatori?.toString() ?? "");
     setModContatto(torneo.contatto ?? "");
     setModNote(torneo.note ?? "");
+    setModPubblico(torneo.pubblico ?? false);
     setModTempoPersonalizzato(
       Boolean(torneo.tempo && !tempiDiGioco.includes(torneo.tempo))
     );
@@ -550,6 +573,7 @@ function TorneoPageInterna() {
         max_giocatori: modMaxGiocatori ? Number(modMaxGiocatori) : null,
         contatto: modContatto || null,
         note: modNote || null,
+        pubblico: modPubblico,
       })
       .eq("id", torneo.id);
 
@@ -646,6 +670,60 @@ function TorneoPageInterna() {
     const supabase = createClient();
     await supabase.from("players").delete().eq("id", giocatoreDaEliminare.id);
     setGiocatoreDaEliminare(null);
+    carica();
+  }
+
+  function apriModificaGiocatore(giocatore: Giocatore) {
+    setGiocatoreDaModificare(giocatore);
+    setModNomeGiocatore(giocatore.nome);
+    setModCognomeGiocatore(giocatore.cognome);
+    setModEloGiocatore(giocatore.elo?.toString() ?? "");
+    setModTitoloGiocatore(giocatore.titolo ?? "");
+    setModCategoriaGiocatore(giocatore.categoria ?? "");
+    setModClubGiocatore(giocatore.club ?? "");
+    setModQuotaGiocatore(giocatore.quota_pagata);
+  }
+
+  async function salvaModificaGiocatore(e: React.FormEvent) {
+    e.preventDefault();
+    if (!giocatoreDaModificare) return;
+    const supabase = createClient();
+    const { error } = await supabase
+      .from("players")
+      .update({
+        nome: modNomeGiocatore,
+        cognome: modCognomeGiocatore,
+        elo: modEloGiocatore ? Number(modEloGiocatore) : null,
+        titolo: modTitoloGiocatore || null,
+        categoria: modCategoriaGiocatore || null,
+        club: modClubGiocatore || null,
+        quota_pagata: modQuotaGiocatore,
+      })
+      .eq("id", giocatoreDaModificare.id);
+    if (error) {
+      setMessaggio("Errore modifica giocatore: " + error.message);
+      return;
+    }
+    setGiocatoreDaModificare(null);
+    setMessaggio("Giocatore aggiornato.");
+    carica();
+  }
+
+  async function cambiaRitiro(giocatore: Giocatore) {
+    const supabase = createClient();
+    const { error } = await supabase
+      .from("players")
+      .update({ ritirato: !giocatore.ritirato })
+      .eq("id", giocatore.id);
+    if (error) {
+      setMessaggio("Errore ritiro giocatore: " + error.message);
+      return;
+    }
+    setMessaggio(
+      giocatore.ritirato
+        ? `${giocatore.cognome} ${giocatore.nome} è di nuovo in torneo.`
+        : `${giocatore.cognome} ${giocatore.nome} è ritirato: non verrà accoppiato nei prossimi turni.`
+    );
     carica();
   }
 
@@ -775,6 +853,9 @@ function TorneoPageInterna() {
         )}
         <div className="mt-6 flex flex-wrap gap-3">
           <a href={`/tornei/${torneo.id}/locandina`} className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm">Genera locandina</a>
+          {torneo.pubblico && (
+            <button onClick={copiaLinkPubblico} className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm">Copia link pubblico</button>
+          )}
           {puoOrganizzare && (
             <a href={`/tornei/${torneo.id}/invita`} className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm">Invita</a>
           )}
@@ -959,7 +1040,7 @@ function TorneoPageInterna() {
               <p className="text-neutral-600">Nessun giocatore ancora.</p>
             ) : (
               giocatori.map((giocatore, indice) => (
-                <div key={giocatore.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-neutral-200 bg-white p-4">
+                <div key={giocatore.id} className={`flex flex-wrap items-center justify-between gap-3 rounded-lg border border-neutral-200 bg-white p-4 ${giocatore.ritirato ? "opacity-60" : ""}`}>
                   <div>
                     <p className="font-medium">{indice + 1}. {giocatore.cognome} {giocatore.nome}{giocatore.titolo ? ` (${giocatore.titolo})` : ""}</p>
                     <p className="text-sm text-neutral-600">
@@ -967,10 +1048,15 @@ function TorneoPageInterna() {
                       {giocatore.categoria ? ` · ${giocatore.categoria}` : ""}
                       {giocatore.club ? ` · ${giocatore.club}` : ""}
                       {giocatore.quota_pagata ? " · Quota pagata ✓" : ""}
+                      {giocatore.ritirato ? " · Ritirato" : ""}
                     </p>
                   </div>
                   {puoOrganizzare && (
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap gap-2">
+                      <button onClick={() => apriModificaGiocatore(giocatore)} className="rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm">Modifica</button>
+                      <button onClick={() => cambiaRitiro(giocatore)} className="rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm">
+                        {giocatore.ritirato ? "Riattiva" : "Ritira"}
+                      </button>
                       <button onClick={() => cambiaQuota(giocatore)} className="rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm">
                         {giocatore.quota_pagata ? "Quota pagata ✓" : "Quota da pagare"}
                       </button>
@@ -1202,6 +1288,13 @@ function TorneoPageInterna() {
                 ))}
               </div>
             </div>
+            <label className="flex items-start gap-3 rounded-md border border-neutral-200 p-4 text-sm sm:col-span-2">
+              <input type="checkbox" checked={modPubblico} onChange={(e) => setModPubblico(e.target.checked)} className="mt-1" />
+              <span>
+                <span className="font-medium">Link pubblico attivo</span>
+                <span className="block text-neutral-600">Chi ha il link vede classifica e accoppiamenti senza account, senza poter modificare niente.</span>
+              </span>
+            </label>
             <div className="flex justify-end gap-3 sm:col-span-2">
               <button type="button" onClick={() => setImpostazioniAperte(false)} className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm">Annulla</button>
               <button type="submit" className="rounded-md bg-neutral-900 px-4 py-2 text-sm text-white">Salva modifiche</button>
@@ -1221,6 +1314,49 @@ function TorneoPageInterna() {
               <button onClick={() => setMembroDaRimuovere(null)} className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm">Annulla</button>
               <button onClick={confermaRimuoviDalloStaff} className="rounded-md bg-red-600 px-4 py-2 text-sm text-white">Rimuovi</button>
             </div>
+          </div>
+        </div>
+      )}
+
+
+      {giocatoreDaModificare && (
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-black/50 px-4 py-10">
+          <div className="mx-auto w-full max-w-2xl rounded-lg bg-white p-6 shadow-xl">
+            <h2 className="text-2xl font-semibold">Modifica giocatore</h2>
+            <form onSubmit={salvaModificaGiocatore} className="mt-6 grid gap-4 sm:grid-cols-2">
+              <div>
+                <label className={labelClass}>Nome</label>
+                <input required value={modNomeGiocatore} onChange={(e) => setModNomeGiocatore(e.target.value)} className={inputClass} />
+              </div>
+              <div>
+                <label className={labelClass}>Cognome</label>
+                <input required value={modCognomeGiocatore} onChange={(e) => setModCognomeGiocatore(e.target.value)} className={inputClass} />
+              </div>
+              <div>
+                <label className={labelClass}>Elo</label>
+                <input type="number" value={modEloGiocatore} onChange={(e) => setModEloGiocatore(e.target.value)} className={inputClass} />
+              </div>
+              <div>
+                <label className={labelClass}>Titolo</label>
+                <input value={modTitoloGiocatore} onChange={(e) => setModTitoloGiocatore(e.target.value)} placeholder="CM, FM, IM..." className={inputClass} />
+              </div>
+              <div>
+                <label className={labelClass}>Categoria</label>
+                <input value={modCategoriaGiocatore} onChange={(e) => setModCategoriaGiocatore(e.target.value)} placeholder="U16, Over 65..." className={inputClass} />
+              </div>
+              <div>
+                <label className={labelClass}>Club</label>
+                <input value={modClubGiocatore} onChange={(e) => setModClubGiocatore(e.target.value)} className={inputClass} />
+              </div>
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={modQuotaGiocatore} onChange={(e) => setModQuotaGiocatore(e.target.checked)} />
+                Quota pagata
+              </label>
+              <div className="flex justify-end gap-3 sm:col-span-2">
+                <button type="button" onClick={() => setGiocatoreDaModificare(null)} className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm">Annulla</button>
+                <button type="submit" className="rounded-md bg-neutral-900 px-4 py-2 text-sm text-white">Salva modifiche</button>
+              </div>
+            </form>
           </div>
         </div>
       )}
