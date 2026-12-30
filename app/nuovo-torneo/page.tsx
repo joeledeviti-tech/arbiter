@@ -34,6 +34,7 @@ export default function NuovoTorneoPage() {
   const [premi, setPremi] = useState("");
   const [premiPersonalizzati, setPremiPersonalizzati] = useState(false);
   const [scadenzaIscrizioni, setScadenzaIscrizioni] = useState("");
+  const [oraScadenzaIscrizioni, setOraScadenzaIscrizioni] = useState("");
   const [maxGiocatori, setMaxGiocatori] = useState("");
   const [contatto, setContatto] = useState("");
   const [note, setNote] = useState("");
@@ -112,6 +113,7 @@ export default function NuovoTorneoPage() {
         tempo: tempo || null,
         premi: premi || null,
         scadenza_iscrizioni: scadenzaIscrizioni || null,
+        ora_scadenza_iscrizioni: oraScadenzaIscrizioni || null,
         max_giocatori: maxGiocatori ? Number(maxGiocatori) : null,
         contatto: contatto || null,
         note: note || null,
@@ -341,6 +343,15 @@ export default function NuovoTorneoPage() {
                   type="date"
                   value={scadenzaIscrizioni}
                   onChange={(e) => setScadenzaIscrizioni(e.target.value)}
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className={labelClass}>Ora scadenza iscrizioni</label>
+                <input
+                  type="time"
+                  value={oraScadenzaIscrizioni}
+                  onChange={(e) => setOraScadenzaIscrizioni(e.target.value)}
                   className={inputClass}
                 />
               </div>

@@ -18,7 +18,9 @@ type Torneo = {
   pubblico: boolean;
   iscrizioni_aperte: boolean;
   scadenza_iscrizioni: string | null;
+  ora_scadenza_iscrizioni: string | null;
   max_giocatori: number | null;
+  quota: number | null;
 };
 
 type Giocatore = {
@@ -65,6 +67,7 @@ function PubblicoPageInterna() {
   const [partite, setPartite] = useState<Partita[]>([]);
   const [messaggio, setMessaggio] = useState("Caricamento...");
   const [turnoVisto, setTurnoVisto] = useState<number | null>(null);
+  const [sezione, setSezione] = useState<"torneo" | "iscrizione">("torneo");
   const [iscNome, setIscNome] = useState("");
   const [iscCognome, setIscCognome] = useState("");
   const [iscElo, setIscElo] = useState("");
@@ -73,7 +76,7 @@ function PubblicoPageInterna() {
   const [iscContatto, setIscContatto] = useState("");
   const [iscMessaggio, setIscMessaggio] = useState("");
   const [iscInviata, setIscInviata] = useState(false);
-  const [iscCaricamento, setIscCaricamento] = useState(false);
+  const [iscInvio, setIscInvio] = useState(false);
 
   useEffect(() => {
     async function carica() {
@@ -139,7 +142,7 @@ function PubblicoPageInterna() {
     e.preventDefault();
     if (!torneo) return;
     setIscMessaggio("");
-    setIscCaricamento(true);
+    setIscInvio(true);
     const supabase = createClient();
     const { error } = await supabase.from("iscrizioni").insert({
       tournament_id: torneo.id,
@@ -150,10 +153,10 @@ function PubblicoPageInterna() {
       club: iscClub.trim() || null,
       contatto: iscContatto.trim() || null,
     });
-    setIscCaricamento(false);
+    setIscInvio(false);
     if (error) {
       setIscMessaggio(
-        "Iscrizione non riuscita: le iscrizioni potrebbero essere chiuse."
+        "Iscrizione non riuscita: iscrizioni chiuse oppure limite giocatori raggiunto."
       );
       return;
     }
@@ -195,10 +198,46 @@ function PubblicoPageInterna() {
         </p>
 
         {torneo.iscrizioni_aperte && (
-          <section id="iscrizione" className="mt-12 rounded-lg border border-neutral-200 bg-white p-6">
+          <div className="mt-10 flex gap-2">
+            <button
+              onClick={() => setSezione("torneo")}
+              className={
+                sezione === "torneo"
+                  ? "rounded-md bg-neutral-900 px-5 py-2 text-white"
+                  : "rounded-md border border-neutral-300 bg-white px-5 py-2"
+              }
+            >
+              Torneo
+            </button>
+            <button
+              onClick={() => setSezione("iscrizione")}
+              className={
+                sezione === "iscrizione"
+                  ? "rounded-md bg-neutral-900 px-5 py-2 text-white"
+                  : "rounded-md border border-neutral-300 bg-white px-5 py-2"
+              }
+            >
+              Iscrizione
+            </button>
+          </div>
+        )}
+
+        {sezione === "iscrizione" && torneo.iscrizioni_aperte ? (
+          <section className="mt-12 rounded-lg border border-neutral-200 bg-white p-6">
             <h2 className="text-2xl font-semibold">Iscriviti al torneo</h2>
+            {torneo.quota !== null && (
+              <p className="mt-2 text-neutral-600">Quota: {torneo.quota} €</p>
+            )}
+            {torneo.scadenza_iscrizioni && (
+              <p className="mt-1 text-neutral-600">
+                Iscrizioni entro il {torneo.scadenza_iscrizioni}
+                {torneo.ora_scadenza_iscrizioni
+                  ? ` alle ${torneo.ora_scadenza_iscrizioni.slice(0, 5)}`
+                  : ""}
+              </p>
+            )}
             {iscInviata ? (
-              <p className="mt-4 text-neutral-700">
+              <p className="mt-6 rounded-md border border-green-300 bg-green-50 p-4 text-neutral-700">
                 Iscrizione inviata. L&apos;organizzatore la controllerà e ti
                 confermerà la partecipazione.
               </p>
@@ -228,19 +267,17 @@ function PubblicoPageInterna() {
                   <label className="block text-sm font-medium">Telefono o email</label>
                   <input value={iscContatto} onChange={(e) => setIscContatto(e.target.value)} className="mt-1 w-full rounded-md border border-neutral-300 bg-white px-3 py-2" />
                 </div>
-                {iscMessaggio && (
-                  <p className="text-sm text-red-700 sm:col-span-2">{iscMessaggio}</p>
-                )}
-                <button type="submit" disabled={iscCaricamento} className="rounded-md bg-neutral-900 px-5 py-3 text-white disabled:opacity-50 sm:col-span-2">
-                  {iscCaricamento ? "Invio..." : "Invia iscrizione"}
+                {iscMessaggio && <p className="text-sm text-red-700 sm:col-span-2">{iscMessaggio}</p>}
+                <button type="submit" disabled={iscInvio} className="rounded-md bg-neutral-900 px-5 py-3 text-white disabled:opacity-50 sm:col-span-2">
+                  {iscInvio ? "Invio..." : "Invia iscrizione"}
                 </button>
               </form>
             )}
           </section>
-        )}
-
+        ) : (
+          <>
         <section className="mt-12">
-          <h2 className="text-2xl font-semibold">Classifica</h2>
+          <h2 className="text-2xl font-semibold">{ultimoTurno > 0 ? "Classifica" : `Giocatori (${giocatori.length})`}</h2>
           {giocatori.length === 0 ? (
             <p className="mt-4 text-neutral-600">Nessun giocatore ancora.</p>
           ) : (
@@ -251,9 +288,18 @@ function PubblicoPageInterna() {
                     <th className="px-4 py-3">#</th>
                     <th className="px-4 py-3">Giocatore</th>
                     <th className="px-4 py-3">Elo</th>
-                    <th className="px-4 py-3">Punti</th>
-                    <th className="px-4 py-3">Buchholz</th>
-                    <th className="px-4 py-3">Vittorie</th>
+                    {ultimoTurno > 0 ? (
+                      <>
+                        <th className="px-4 py-3">Punti</th>
+                        <th className="px-4 py-3">Buchholz</th>
+                        <th className="px-4 py-3">Vittorie</th>
+                      </>
+                    ) : (
+                      <>
+                        <th className="px-4 py-3">Categoria</th>
+                        <th className="px-4 py-3">Club</th>
+                      </>
+                    )}
                   </tr>
                 </thead>
                 <tbody>
@@ -268,9 +314,18 @@ function PubblicoPageInterna() {
                         {riga.giocatore.ritirato ? " · Ritirato" : ""}
                       </td>
                       <td className="px-4 py-3">{riga.giocatore.elo ?? "—"}</td>
-                      <td className="px-4 py-3 font-semibold">{riga.punti}</td>
-                      <td className="px-4 py-3">{riga.buchholz}</td>
-                      <td className="px-4 py-3">{riga.vittorie}</td>
+                      {ultimoTurno > 0 ? (
+                        <>
+                          <td className="px-4 py-3 font-semibold">{riga.punti}</td>
+                          <td className="px-4 py-3">{riga.buchholz}</td>
+                          <td className="px-4 py-3">{riga.vittorie}</td>
+                        </>
+                      ) : (
+                        <>
+                          <td className="px-4 py-3">{riga.giocatore.categoria ?? "—"}</td>
+                          <td className="px-4 py-3">{riga.giocatore.club ?? "—"}</td>
+                        </>
+                      )}
                     </tr>
                   ))}
                 </tbody>
@@ -279,6 +334,7 @@ function PubblicoPageInterna() {
           )}
         </section>
 
+        {ultimoTurno > 0 && (
         <section className="mt-12">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-2xl font-semibold">
@@ -341,6 +397,10 @@ function PubblicoPageInterna() {
             </div>
           )}
         </section>
+        )}
+
+          </>
+        )}
 
         <p className="mt-14 text-center text-sm text-neutral-500">♞ Arbiter</p>
       </div>

@@ -34,6 +34,7 @@ type Torneo = {
   tempo: string | null;
   premi: string | null;
   scadenza_iscrizioni: string | null;
+  ora_scadenza_iscrizioni: string | null;
   max_giocatori: number | null;
   contatto: string | null;
   note: string | null;
@@ -211,6 +212,8 @@ function TorneoPageInterna() {
   const [modPremi, setModPremi] = useState("");
   const [modPremiPersonalizzati, setModPremiPersonalizzati] = useState(false);
   const [modScadenza, setModScadenza] = useState("");
+  const [modOraScadenza, setModOraScadenza] = useState("");
+  const [linkCopiato, setLinkCopiato] = useState("");
   const [modMaxGiocatori, setModMaxGiocatori] = useState("");
   const [modContatto, setModContatto] = useState("");
   const [modNote, setModNote] = useState("");
@@ -608,12 +611,12 @@ function TorneoPageInterna() {
       window.location.hostname === "127.0.0.1"
         ? "https://arbiter-beige.vercel.app"
         : window.location.origin;
-    const link = `${origine}/pubblico/${torneo.id}${iscrizione ? "#iscrizione" : ""}`;
+    const link = `${origine}/pubblico/${torneo.id}`;
     try {
       await navigator.clipboard.writeText(link);
-      setMessaggio(iscrizione ? "Link iscrizione copiato." : "Link pubblico copiato.");
+      setLinkCopiato(iscrizione ? "iscrizione" : "pubblico");
     } catch {
-      setMessaggio(`Link pubblico: ${link}`);
+      setLinkCopiato(iscrizione ? "iscrizione" : "pubblico");
     }
   }
 
@@ -624,7 +627,7 @@ function TorneoPageInterna() {
       window.location.hostname === "127.0.0.1"
         ? "https://arbiter-beige.vercel.app"
         : window.location.origin;
-    return `${origine}/pubblico/${torneo.id}${iscrizione ? "#iscrizione" : ""}`;
+    return `${origine}/pubblico/${torneo.id}`;
   }
 
   function apriImpostazioni() {
@@ -640,6 +643,7 @@ function TorneoPageInterna() {
     setModTempo(torneo.tempo ?? "");
     setModPremi(torneo.premi ?? "");
     setModScadenza(torneo.scadenza_iscrizioni ?? "");
+    setModOraScadenza(torneo.ora_scadenza_iscrizioni?.slice(0, 5) ?? "");
     setModMaxGiocatori(torneo.max_giocatori?.toString() ?? "");
     setModContatto(torneo.contatto ?? "");
     setModNote(torneo.note ?? "");
@@ -688,6 +692,7 @@ function TorneoPageInterna() {
         tempo: modTempo || null,
         premi: modPremi || null,
         scadenza_iscrizioni: modScadenza || null,
+        ora_scadenza_iscrizioni: modOraScadenza || null,
         max_giocatori: modMaxGiocatori ? Number(modMaxGiocatori) : null,
         contatto: modContatto || null,
         note: modNote || null,
@@ -1447,6 +1452,10 @@ function TorneoPageInterna() {
               <input type="date" value={modScadenza} onChange={(e) => setModScadenza(e.target.value)} className={inputClass} />
             </div>
             <div>
+              <label className={labelClass}>Ora scadenza iscrizioni</label>
+              <input type="time" value={modOraScadenza} onChange={(e) => setModOraScadenza(e.target.value)} className={inputClass} />
+            </div>
+            <div>
               <label className={labelClass}>Massimo giocatori</label>
               <input type="number" min={2} value={modMaxGiocatori} onChange={(e) => setModMaxGiocatori(e.target.value)} className={inputClass} />
             </div>
@@ -1518,36 +1527,40 @@ function TorneoPageInterna() {
                 </label>
               </div>
             </div>
-            <label className="flex items-start gap-3 rounded-md border border-neutral-200 p-4 text-sm sm:col-span-2">
-              <input type="checkbox" checked={modPubblico} onChange={(e) => setModPubblico(e.target.checked)} className="mt-1" />
-              <span>
-                <span className="font-medium">Link pubblico attivo</span>
-                <span className="block text-neutral-600">Chi ha il link vede classifica e accoppiamenti senza account, senza poter modificare niente.</span>
-              </span>
-            </label>
-            {modPubblico && (
-              <div className="rounded-md border border-neutral-200 bg-neutral-50 p-4 text-sm sm:col-span-2">
-                <p className="font-medium">Link per vedere turni e classifica</p>
-                <p className="mt-2 break-all text-neutral-600">{linkPubblicoTesto()}</p>
-                <button type="button" onClick={() => copiaLinkPubblico()} className="mt-3 rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm">Copia link</button>
-                <p className="mt-2 text-neutral-500">Il link funziona dopo aver salvato le modifiche.</p>
-              </div>
-            )}
-            <label className="flex items-start gap-3 rounded-md border border-neutral-200 p-4 text-sm sm:col-span-2">
-              <input type="checkbox" checked={modIscrizioniAperte} onChange={(e) => setModIscrizioniAperte(e.target.checked)} className="mt-1" />
-              <span>
-                <span className="font-medium">Iscrizioni dal link pubblico</span>
-                <span className="block text-neutral-600">I giocatori si iscrivono dal link pubblico. Le iscrizioni arrivano in attesa e le accetti tu. Serve anche il link pubblico attivo.</span>
-              </span>
-            </label>
-            {modPubblico && modIscrizioniAperte && (
-              <div className="rounded-md border border-neutral-200 bg-neutral-50 p-4 text-sm sm:col-span-2">
-                <p className="font-medium">Link per iscriversi</p>
-                <p className="mt-2 break-all text-neutral-600">{linkPubblicoTesto(true)}</p>
-                <button type="button" onClick={() => copiaLinkPubblico(true)} className="mt-3 rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm">Copia link iscrizione</button>
-                <p className="mt-2 text-neutral-500">Il link funziona dopo aver salvato le modifiche.</p>
-              </div>
-            )}
+            <div className="rounded-md border border-neutral-200 p-4 sm:col-span-2">
+              <label className={labelClass}>Link del torneo</label>
+              <select
+                value={!modPubblico ? "spento" : modIscrizioniAperte ? "visione_iscrizioni" : "visione"}
+                onChange={(e) => {
+                  if (e.target.value === "spento") {
+                    setModPubblico(false);
+                    setModIscrizioniAperte(false);
+                  } else if (e.target.value === "visione") {
+                    setModPubblico(true);
+                    setModIscrizioniAperte(false);
+                  } else {
+                    setModPubblico(true);
+                    setModIscrizioniAperte(true);
+                  }
+                }}
+                className={inputClass}
+              >
+                <option value="spento">Spento</option>
+                <option value="visione">Solo visione: turni e classifica</option>
+                <option value="visione_iscrizioni">Visione + iscrizioni</option>
+              </select>
+              <p className="mt-2 text-sm text-neutral-600">
+                Un solo link da condividere. Con le iscrizioni attive, chi lo apre trova anche la sezione Iscrizione, fino alla scadenza o al limite giocatori.
+              </p>
+              {modPubblico && (
+                <>
+                  <p className="mt-4 break-all text-sm text-neutral-600">{linkPubblicoTesto()}</p>
+                  <button type="button" onClick={() => copiaLinkPubblico()} className="mt-3 rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm">Copia link</button>
+                  <p className="mt-2 text-sm text-neutral-500">Il link funziona dopo aver salvato le modifiche.</p>
+                  {linkCopiato === "pubblico" && <p className="mt-2 text-sm font-medium text-green-700">Link copiato.</p>}
+                </>
+              )}
+            </div>
             <div className="flex justify-end gap-3 sm:col-span-2">
               <button type="button" onClick={() => setImpostazioniAperte(false)} className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm">Annulla</button>
               <button type="submit" className="rounded-md bg-neutral-900 px-4 py-2 text-sm text-white">Salva modifiche</button>
