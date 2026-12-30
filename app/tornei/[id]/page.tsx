@@ -183,10 +183,15 @@ function TorneoPageInterna() {
   const [modQuotaGiocatore, setModQuotaGiocatore] = useState(false);
   const [annullaTorneoAperto, setAnnullaTorneoAperto] = useState(false);
   const [eliminaTurnoAperto, setEliminaTurnoAperto] = useState(false);
+  const [correzioneAperta, setCorrezioneAperta] = useState(false);
+  const [bozzaAccoppiamenti, setBozzaAccoppiamenti] = useState<
+    Array<{ scacchiera: number; bianco_id: string; nero_id: string }>
+  >([]);
+  const [erroreCorrezione, setErroreCorrezione] = useState("");
   const [impostazioniAperte, setImpostazioniAperte] = useState(false);
   const [classificaFinaleAperta, setClassificaFinaleAperta] = useState(false);
   const [exportAperto, setExportAperto] = useState<
-    "classifica" | "accoppiamenti" | "giocatori" | null
+    "classifica" | "accoppiamenti" | "giocatori" | "tabellone" | null
   >(null);
 
   const [nome, setNome] = useState("");
@@ -432,7 +437,7 @@ function TorneoPageInterna() {
     ultimoTurno >= turniTotali &&
     !risultatiMancanti;
 
-  function datiExport(tipo: "classifica" | "accoppiamenti" | "giocatori") {
+  function datiExport(tipo: "classifica" | "accoppiamenti" | "giocatori" | "tabellone") {
     if (tipo === "classifica") {
       return {
         titolo: "Classifica",
@@ -502,6 +507,44 @@ function TorneoPageInterna() {
               partita.risultato,
             ];
           }),
+      };
+    }
+
+    if (tipo === "tabellone") {
+      const cella = (giocatoreId: string, turno: number) => {
+        const partita = partite.find(
+          (pt) =>
+            pt.turno === turno &&
+            (pt.bianco_id === giocatoreId || pt.nero_id === giocatoreId)
+        );
+        if (!partita) return "—";
+        if (partita.risultato === "bye") return "bye 1";
+        const conBianco = partita.bianco_id === giocatoreId;
+        const avversarioId = conBianco ? partita.nero_id : partita.bianco_id;
+        const numeroAvversario =
+          classifica.findIndex((r) => r.giocatore.id === avversarioId) + 1;
+        let simbolo = "·";
+        if (partita.risultato === "1/2-1/2") simbolo = "½";
+        else if (
+          (conBianco && (partita.risultato === "1-0" || partita.risultato === "1-0F")) ||
+          (!conBianco && (partita.risultato === "0-1" || partita.risultato === "0-1F"))
+        ) simbolo = "1";
+        else if (partita.risultato) simbolo = "0";
+        return `${numeroAvversario || "?"} ${conBianco ? "B" : "N"} ${simbolo}`;
+      };
+      const turni = Array.from({ length: ultimoTurno }, (_, i) => i + 1);
+      return {
+        titolo: "Tabellone incrociato",
+        intestazioni: ["Posizione", "Giocatore", "Elo", ...turni.map((t) => `T${t}`), "Punti", "Buchholz", "Vittorie"],
+        righe: classifica.map((riga, indice) => [
+          indice + 1,
+          `${riga.giocatore.cognome} ${riga.giocatore.nome}`,
+          riga.giocatore.elo,
+          ...turni.map((t) => cella(riga.giocatore.id, t)),
+          numeroCsv(riga.punti),
+          numeroCsv(riga.buchholz),
+          riga.vittorie,
+        ]),
       };
     }
 
@@ -596,6 +639,79 @@ function TorneoPageInterna() {
     documento.close();
 
     setExportAperto(null);
+
+    window.setTimeout(() => {
+      iframe.contentWindow?.focus();
+      iframe.contentWindow?.print();
+      window.setTimeout(() => iframe.remove(), 1000);
+    }, 100);
+  }
+
+  function stampaDocumentoFinale() {
+    if (!torneo) return;
+    const pagine = [datiExport("classifica"), datiExport("tabellone")];
+
+    const escapeHtml = (valore: string | number | null | undefined) =>
+      String(valore ?? "")
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;");
+
+    const iframe = document.createElement("iframe");
+    iframe.style.position = "fixed";
+    iframe.style.right = "0";
+    iframe.style.bottom = "0";
+    iframe.style.width = "0";
+    iframe.style.height = "0";
+    iframe.style.border = "0";
+    document.body.appendChild(iframe);
+
+    const documento = iframe.contentWindow?.document;
+    if (!documento || !iframe.contentWindow) {
+      iframe.remove();
+      setMessaggio("Non riesco ad aprire la finestra di stampa.");
+      return;
+    }
+
+    documento.open();
+    documento.write(`
+      <!doctype html>
+      <html lang="it">
+        <head>
+          <meta charset="utf-8" />
+          <title>${escapeHtml(torneo.nome)} - Documento finale</title>
+          <style>
+            body { font-family: Arial, sans-serif; margin: 32px; color: #171717; }
+            h1 { font-size: 24px; margin: 0 0 4px; }
+            h2 { font-size: 16px; font-weight: normal; color: #525252; margin: 0 0 24px; }
+            table { width: 100%; border-collapse: collapse; font-size: 13px; }
+            th, td { border-bottom: 1px solid #e5e5e5; padding: 8px; text-align: left; }
+            th { color: #737373; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; }
+            .pagina { page-break-after: always; }
+            .pagina:last-child { page-break-after: auto; }
+            @media print { body { margin: 16px; } }
+          </style>
+        </head>
+        <body>
+          ${pagine
+            .map(
+              (dati) => `
+          <section class="pagina">
+            <h1>${escapeHtml(torneo.nome)}</h1>
+            <h2>${escapeHtml(dati.titolo)}</h2>
+            <table>
+              <thead><tr>${dati.intestazioni.map((h) => `<th>${escapeHtml(h)}</th>`).join("")}</tr></thead>
+              <tbody>
+                ${dati.righe.map((riga) => `<tr>${riga.map((cella) => `<td>${escapeHtml(cella)}</td>`).join("")}</tr>`).join("")}
+              </tbody>
+            </table>
+          </section>`
+            )
+            .join("")}
+        </body>
+      </html>
+    `);
+    documento.close();
 
     window.setTimeout(() => {
       iframe.contentWindow?.focus();
@@ -893,6 +1009,73 @@ function TorneoPageInterna() {
     carica();
   }
 
+
+
+  function apriCorrezioneAccoppiamenti() {
+    setErroreCorrezione("");
+    setBozzaAccoppiamenti(
+      partiteTurnoMostrato.map((partita) => ({
+        scacchiera: partita.scacchiera,
+        bianco_id: partita.bianco_id ?? "",
+        nero_id: partita.risultato === "bye" ? "" : (partita.nero_id ?? ""),
+      }))
+    );
+    setCorrezioneAperta(true);
+  }
+
+  async function salvaCorrezioneAccoppiamenti() {
+    if (!torneo) return;
+    const scelti = bozzaAccoppiamenti.flatMap((riga) =>
+      [riga.bianco_id, riga.nero_id].filter(Boolean)
+    );
+    if (new Set(scelti).size !== scelti.length) {
+      setErroreCorrezione("Un giocatore compare più di una volta.");
+      return;
+    }
+    const attivi = giocatori.filter((g) => !g.ritirato).map((g) => g.id);
+    const mancanti = attivi.filter((id) => !scelti.includes(id));
+    if (mancanti.length > 0) {
+      const nomi = mancanti
+        .map((id) => nomeGiocatore(giocatoriPerId.get(id)))
+        .join(", ");
+      setErroreCorrezione(`Mancano questi giocatori: ${nomi}`);
+      return;
+    }
+    if (bozzaAccoppiamenti.some((riga) => !riga.bianco_id)) {
+      setErroreCorrezione("Ogni scacchiera deve avere almeno il Bianco.");
+      return;
+    }
+
+    const supabase = createClient();
+    const { error: erroreElimina } = await supabase
+      .from("matches")
+      .delete()
+      .eq("tournament_id", torneo.id)
+      .eq("turno", ultimoTurno);
+    if (erroreElimina) {
+      setErroreCorrezione("Errore: " + erroreElimina.message);
+      return;
+    }
+
+    const { error } = await supabase.from("matches").insert(
+      bozzaAccoppiamenti.map((riga) => ({
+        tournament_id: torneo.id,
+        turno: ultimoTurno,
+        scacchiera: riga.scacchiera,
+        bianco_id: riga.bianco_id,
+        nero_id: riga.nero_id || null,
+        risultato: riga.nero_id ? null : "bye",
+      }))
+    );
+    if (error) {
+      setErroreCorrezione("Errore: " + error.message);
+      return;
+    }
+    setCorrezioneAperta(false);
+    setMessaggio(`Accoppiamenti del Turno ${ultimoTurno} corretti.`);
+    carica();
+  }
+
   async function generaTurno() {
     if (!torneo) return;
     if (giocatori.filter((g) => !g.ritirato).length < 2) {
@@ -1136,6 +1319,9 @@ function TorneoPageInterna() {
 
           <div className="mt-6 flex flex-wrap gap-2">
             <button onClick={() => setExportAperto("accoppiamenti")} className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm">Scarica CSV</button>
+            {puoArbitrare && ultimoTurno > 0 && turnoMostrato === ultimoTurno && (
+              <button onClick={apriCorrezioneAccoppiamenti} className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm">Correggi accoppiamenti</button>
+            )}
             {puoArbitrare && ultimoTurno > 0 && (
               <button onClick={() => setEliminaTurnoAperto(true)} className="rounded-md border border-red-300 bg-white px-4 py-2 text-sm text-red-700">Elimina ultimo turno</button>
             )}
@@ -1144,33 +1330,6 @@ function TorneoPageInterna() {
             )}
           </div>
         </section>
-
-        {puoOrganizzare && iscrizioni.length > 0 && (
-          <section className="mt-14">
-            <h2 className="text-2xl font-semibold">
-              Iscrizioni in attesa ({iscrizioni.length})
-            </h2>
-            <div className="mt-6 space-y-3">
-              {iscrizioni.map((iscrizione) => (
-                <div key={iscrizione.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50 p-4">
-                  <div>
-                    <p className="font-medium">{iscrizione.cognome} {iscrizione.nome}</p>
-                    <p className="text-sm text-neutral-600">
-                      {iscrizione.elo ? `Elo ${iscrizione.elo}` : "Senza Elo"}
-                      {iscrizione.categoria ? ` · ${iscrizione.categoria}` : ""}
-                      {iscrizione.club ? ` · ${iscrizione.club}` : ""}
-                      {iscrizione.contatto ? ` · ${iscrizione.contatto}` : ""}
-                    </p>
-                  </div>
-                  <div className="flex gap-2">
-                    <button onClick={() => accettaIscrizione(iscrizione)} className="rounded-md bg-neutral-900 px-4 py-2 text-sm text-white">Accetta</button>
-                    <button onClick={() => rifiutaIscrizione(iscrizione)} className="rounded-md border border-red-300 bg-white px-4 py-2 text-sm text-red-700">Rifiuta</button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
-        )}
 
         <section className="mt-14">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1249,6 +1408,34 @@ function TorneoPageInterna() {
             )}
           </div>
         </section>
+
+        {puoOrganizzare && iscrizioni.length > 0 && (
+          <section className="mt-14">
+            <h2 className="text-2xl font-semibold">
+              Iscrizioni in attesa ({iscrizioni.length})
+            </h2>
+            <div className="mt-6 space-y-3">
+              {iscrizioni.map((iscrizione) => (
+                <div key={iscrizione.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50 p-4">
+                  <div>
+                    <p className="font-medium">{iscrizione.cognome} {iscrizione.nome}</p>
+                    <p className="text-sm text-neutral-600">
+                      {iscrizione.elo ? `Elo ${iscrizione.elo}` : "Senza Elo"}
+                      {iscrizione.categoria ? ` · ${iscrizione.categoria}` : ""}
+                      {iscrizione.club ? ` · ${iscrizione.club}` : ""}
+                      {iscrizione.contatto ? ` · ${iscrizione.contatto}` : ""}
+                    </p>
+                  </div>
+                  <div className="flex gap-2">
+                    <button onClick={() => accettaIscrizione(iscrizione)} className="rounded-md bg-neutral-900 px-4 py-2 text-sm text-white">Accetta</button>
+                    <button onClick={() => rifiutaIscrizione(iscrizione)} className="rounded-md border border-red-300 bg-white px-4 py-2 text-sm text-red-700">Rifiuta</button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
       </div>
 
       {classificaFinaleAperta && (
@@ -1317,7 +1504,7 @@ function TorneoPageInterna() {
             </div>
 
             <div className="mt-6 flex flex-wrap justify-end gap-3">
-              <button onClick={() => setExportAperto("classifica")} className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm">Scarica CSV</button>
+              <button onClick={stampaDocumentoFinale} className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm">Scarica documento finale</button>
               <button onClick={() => setClassificaFinaleAperta(false)} className="rounded-md bg-neutral-900 px-4 py-2 text-sm text-white">Chiudi</button>
             </div>
           </div>
@@ -1334,7 +1521,9 @@ function TorneoPageInterna() {
                 ? "Classifica"
                 : exportAperto === "accoppiamenti"
                   ? `Accoppiamenti Turno ${turnoMostrato}`
-                  : "Giocatori"}{" "}
+                  : exportAperto === "tabellone"
+                    ? "Tabellone incrociato"
+                    : "Giocatori"}{" "}
               di {torneo.nome}
             </p>
             <div className="mt-6 grid gap-3">
@@ -1652,6 +1841,58 @@ function TorneoPageInterna() {
             <div className="mt-6 flex justify-end gap-3">
               <button onClick={() => setAnnullaTorneoAperto(false)} className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm">Indietro</button>
               <button onClick={confermaAnnullaTorneo} className="rounded-md bg-red-600 px-4 py-2 text-sm text-white">Annulla torneo</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {correzioneAperta && (
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-black/50 px-4 py-10">
+          <div className="mx-auto w-full max-w-2xl rounded-lg bg-white p-6 shadow-xl">
+            <h2 className="text-2xl font-semibold">Correggi accoppiamenti · Turno {ultimoTurno}</h2>
+            <p className="mt-2 text-sm text-neutral-600">
+              Scambia i giocatori tra le scacchiere o inverti i colori. Nero vuoto = bye. Salvando, i risultati già inseriti in questo turno vengono azzerati.
+            </p>
+            <div className="mt-6 space-y-3">
+              {bozzaAccoppiamenti.map((riga, indice) => (
+                <div key={riga.scacchiera} className="grid gap-2 rounded-lg border border-neutral-200 p-3 sm:grid-cols-[auto_1fr_auto_1fr] sm:items-center">
+                  <span className="text-sm font-medium">Scacchiera {riga.scacchiera}</span>
+                  <select
+                    value={riga.bianco_id}
+                    onChange={(e) =>
+                      setBozzaAccoppiamenti((attuali) =>
+                        attuali.map((r, i) => (i === indice ? { ...r, bianco_id: e.target.value } : r))
+                      )
+                    }
+                    className="rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm"
+                  >
+                    <option value="">Bianco...</option>
+                    {giocatori.filter((g) => !g.ritirato).map((g) => (
+                      <option key={g.id} value={g.id}>{g.cognome} {g.nome}{g.elo ? ` (${g.elo})` : ""}</option>
+                    ))}
+                  </select>
+                  <span className="text-center text-sm text-neutral-500">—</span>
+                  <select
+                    value={riga.nero_id}
+                    onChange={(e) =>
+                      setBozzaAccoppiamenti((attuali) =>
+                        attuali.map((r, i) => (i === indice ? { ...r, nero_id: e.target.value } : r))
+                      )
+                    }
+                    className="rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm"
+                  >
+                    <option value="">Bye</option>
+                    {giocatori.filter((g) => !g.ritirato).map((g) => (
+                      <option key={g.id} value={g.id}>{g.cognome} {g.nome}{g.elo ? ` (${g.elo})` : ""}</option>
+                    ))}
+                  </select>
+                </div>
+              ))}
+            </div>
+            {erroreCorrezione && <p className="mt-4 text-sm text-red-700">{erroreCorrezione}</p>}
+            <div className="mt-6 flex justify-end gap-3">
+              <button onClick={() => setCorrezioneAperta(false)} className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm">Annulla</button>
+              <button onClick={salvaCorrezioneAccoppiamenti} className="rounded-md bg-neutral-900 px-4 py-2 text-sm text-white">Salva accoppiamenti</button>
             </div>
           </div>
         </div>

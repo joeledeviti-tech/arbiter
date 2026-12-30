@@ -163,6 +163,28 @@ function PubblicoPageInterna() {
     setIscInviata(true);
   }
 
+  function cellaTabellone(giocatoreId: string, turno: number) {
+    const partita = partite.find(
+      (pt) =>
+        pt.turno === turno &&
+        (pt.bianco_id === giocatoreId || pt.nero_id === giocatoreId)
+    );
+    if (!partita) return "—";
+    if (partita.risultato === "bye") return "bye 1";
+    const conBianco = partita.bianco_id === giocatoreId;
+    const avversarioId = conBianco ? partita.nero_id : partita.bianco_id;
+    const numeroAvversario =
+      classifica.findIndex((r) => r.giocatore.id === avversarioId) + 1;
+    let simbolo = "·";
+    if (partita.risultato === "1/2-1/2") simbolo = "½";
+    else if (
+      (conBianco && (partita.risultato === "1-0" || partita.risultato === "1-0F")) ||
+      (!conBianco && (partita.risultato === "0-1" || partita.risultato === "0-1F"))
+    ) simbolo = "1";
+    else if (partita.risultato) simbolo = "0";
+    return `${numeroAvversario || "?"} ${conBianco ? "B" : "N"} ${simbolo}`;
+  }
+
   function nomeGiocatore(id: string | null) {
     if (!id) return "Bye";
     const giocatore = giocatoriPerId.get(id);
@@ -290,6 +312,9 @@ function PubblicoPageInterna() {
                     <th className="px-4 py-3">Elo</th>
                     {ultimoTurno > 0 ? (
                       <>
+                        {Array.from({ length: ultimoTurno }, (_, i) => i + 1).map((turno) => (
+                          <th key={turno} className="px-3 py-3 text-center">T{turno}</th>
+                        ))}
                         <th className="px-4 py-3">Punti</th>
                         <th className="px-4 py-3">Buchholz</th>
                         <th className="px-4 py-3">Vittorie</th>
@@ -316,6 +341,9 @@ function PubblicoPageInterna() {
                       <td className="px-4 py-3">{riga.giocatore.elo ?? "—"}</td>
                       {ultimoTurno > 0 ? (
                         <>
+                          {Array.from({ length: ultimoTurno }, (_, i) => i + 1).map((turno) => (
+                            <td key={turno} className="whitespace-nowrap px-3 py-3 text-center">{cellaTabellone(riga.giocatore.id, turno)}</td>
+                          ))}
                           <td className="px-4 py-3 font-semibold">{riga.punti}</td>
                           <td className="px-4 py-3">{riga.buchholz}</td>
                           <td className="px-4 py-3">{riga.vittorie}</td>
