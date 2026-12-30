@@ -140,6 +140,19 @@ const sezioniPossibili = [
   "U8", "U10", "U12", "U14", "U16", "U18", "U20", "Senior", "Over 50", "Over 65",
 ];
 
+
+function sezioneDelGiocatore(
+  giocatore: { sezione?: string | null; categoria?: string | null; anno_nascita?: number | null },
+  dataTorneo: string | null
+) {
+  return (
+    giocatore.sezione ??
+    giocatore.categoria ??
+    categoriaDaAnno(giocatore.anno_nascita ?? null, dataTorneo) ??
+    ""
+  );
+}
+
 type PremioLista = {
   tipo: string;
   dettaglio: string;
@@ -472,7 +485,7 @@ function TorneoPageInterna() {
   const gruppoCorrente =
     gruppiSezioni.find((g) => g.join("+") === sezioneCorrente) ?? [];
   const giocatoriSezione = aSezioni
-    ? giocatori.filter((g) => gruppoCorrente.includes(g.sezione ?? g.categoria ?? ""))
+    ? giocatori.filter((g) => gruppoCorrente.includes(sezioneDelGiocatore(g, torneo?.data ?? null)))
     : giocatori;
   const partiteSezione = aSezioni
     ? partite.filter((pt) => pt.sezione === sezioneCorrente)
@@ -1502,7 +1515,7 @@ function TorneoPageInterna() {
                     : "rounded-md border border-neutral-300 bg-white px-5 py-2"
                 }
               >
-                {sezione} ({giocatori.filter((g) => sezione.split("+").includes(g.sezione ?? g.categoria ?? "")).length})
+                {sezione} ({giocatori.filter((g) => sezione.split("+").includes(sezioneDelGiocatore(g, torneo.data))).length})
               </button>
             ))}
           </div>

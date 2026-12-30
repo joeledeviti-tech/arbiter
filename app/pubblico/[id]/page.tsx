@@ -36,6 +36,7 @@ type Giocatore = {
   club: string | null;
   ritirato: boolean;
   sezione: string | null;
+  anno_nascita: number | null;
   bye_prossimo_turno: boolean;
   punti_bye: number;
 };
@@ -85,6 +86,19 @@ function categoriaDaAnno(annoNascita: number | null, dataTorneo: string | null) 
   return "Senior";
 }
 
+
+function sezioneDelGiocatore(
+  giocatore: { sezione?: string | null; categoria?: string | null; anno_nascita?: number | null },
+  dataTorneo: string | null
+) {
+  return (
+    giocatore.sezione ??
+    giocatore.categoria ??
+    categoriaDaAnno(giocatore.anno_nascita ?? null, dataTorneo) ??
+    ""
+  );
+}
+
 function PubblicoPageInterna() {
   const params = useParams();
   const [torneo, setTorneo] = useState<Torneo | null>(null);
@@ -127,7 +141,7 @@ function PubblicoPageInterna() {
 
       const { data: giocatoriData } = await supabase
         .from("players")
-        .select("id, nome, cognome, elo, titolo, categoria, club, ritirato, sezione, bye_prossimo_turno, punti_bye")
+        .select("id, nome, cognome, elo, titolo, categoria, club, ritirato, sezione, anno_nascita, bye_prossimo_turno, punti_bye")
         .eq("tournament_id", params.id)
         .order("elo", { ascending: false, nullsFirst: false })
         .order("cognome", { ascending: true });
@@ -173,7 +187,7 @@ function PubblicoPageInterna() {
   const gruppoCorrente =
     gruppiSezioni.find((g) => g.join("+") === sezioneCorrente) ?? [];
   const giocatoriSezione = aSezioni
-    ? giocatori.filter((g) => gruppoCorrente.includes(g.sezione ?? g.categoria ?? ""))
+    ? giocatori.filter((g) => gruppoCorrente.includes(sezioneDelGiocatore(g, torneo?.data ?? null)))
     : giocatori;
   const partiteSezione = aSezioni
     ? partite.filter((pt) => pt.sezione === sezioneCorrente)
@@ -344,7 +358,7 @@ function PubblicoPageInterna() {
                     : "rounded-md border border-neutral-300 bg-white px-5 py-2"
                 }
               >
-                {sezioneNome} ({giocatori.filter((g) => sezioneNome.split("+").includes(g.sezione ?? g.categoria ?? "")).length})
+                {sezioneNome} ({giocatori.filter((g) => sezioneNome.split("+").includes(sezioneDelGiocatore(g, torneo.data))).length})
               </button>
             ))}
           </div>
