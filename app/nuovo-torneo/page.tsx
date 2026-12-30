@@ -28,11 +28,16 @@ const tipiPremio: Record<string, string> = {
   categoria: "Miglior giocatore di categoria",
   fascia: "Miglior giocatore sotto fascia Elo",
   senza_elo: "Miglior giocatore senza Elo",
+  sezione1: "1° di categoria",
+  sezione2: "2° di categoria",
+  sezione3: "3° di categoria",
 };
 
 function nomePremio(premio: PremioLista) {
   if (premio.tipo === "categoria")
     return `Miglior ${premio.dettaglio || "categoria"}`;
+  if (premio.tipo.startsWith("sezione"))
+    return `${premio.tipo.slice(-1)}° ${premio.dettaglio || "categoria"}`;
   if (premio.tipo === "fascia")
     return `Miglior Elo sotto ${premio.dettaglio || "?"}`;
   return tipiPremio[premio.tipo] ?? premio.tipo;
@@ -475,17 +480,21 @@ export default function NuovoTorneoPage() {
                         <option key={chiave} value={chiave}>{nome}</option>
                       ))}
                     </select>
-                    {premio.tipo === "categoria" ? (
-                      <input
+                    {premio.tipo === "categoria" || premio.tipo.startsWith("sezione") ? (
+                      <select
                         value={premio.dettaglio}
                         onChange={(e) =>
                           setPremiLista((attuali) =>
                             attuali.map((pr, i) => (i === indice ? { ...pr, dettaglio: e.target.value } : pr))
                           )
                         }
-                        placeholder="Categoria, es. U16"
                         className={inputClass}
-                      />
+                      >
+                        <option value="">Scegli la categoria</option>
+                        {sezioniPossibili.map((categoria) => (
+                          <option key={categoria} value={categoria}>{categoria}</option>
+                        ))}
+                      </select>
                     ) : premio.tipo === "fascia" ? (
                       <input
                         type="number"

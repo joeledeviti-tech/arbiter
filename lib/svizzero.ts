@@ -7,6 +7,7 @@ export type GiocatoreBase = {
   categoria?: string | null;
   club?: string | null;
   ritirato: boolean;
+  punti_bye?: number;
 };
 
 export type PartitaBase = {
@@ -25,6 +26,7 @@ export type RigaClassifica = {
   neri: number;
   byeRicevuti: number;
   avversari: string[];
+  colori: string[];
 };
 
 export function puntiRisultato(risultato: string | null) {
@@ -53,17 +55,19 @@ export function calcolaClassifica(
   for (const giocatore of giocatori) {
     righe.set(giocatore.id, {
       giocatore,
-      punti: 0,
+      punti: giocatore.punti_bye ?? 0,
       buchholz: 0,
       vittorie: 0,
       bianchi: 0,
       neri: 0,
       byeRicevuti: 0,
       avversari: [],
+      colori: [],
     });
   }
 
-  for (const partita of partite) {
+  const ordinate = [...partite].sort((a, b) => a.turno - b.turno);
+  for (const partita of ordinate) {
     if (!partita.risultato) continue;
     const punti = puntiRisultato(partita.risultato);
 
@@ -74,6 +78,7 @@ export function calcolaClassifica(
         riga.byeRicevuti += 1;
       } else {
         riga.bianchi += 1;
+        riga.colori.push("B");
         if (partita.nero_id) riga.avversari.push(partita.nero_id);
         if (punti.bianco === 1) riga.vittorie += 1;
       }
@@ -83,6 +88,7 @@ export function calcolaClassifica(
       const riga = righe.get(partita.nero_id)!;
       riga.punti += punti.nero;
       riga.neri += 1;
+      riga.colori.push("N");
       if (partita.bianco_id) riga.avversari.push(partita.bianco_id);
       if (punti.nero === 1) riga.vittorie += 1;
     }
@@ -101,12 +107,19 @@ export function calcolaClassifica(
     return (b.giocatore.elo ?? 0) - (a.giocatore.elo ?? 0);
   });
 }
+
 export type Accoppiamento = {
   bianco_id: string;
   nero_id: string | null;
   risultato: string | null;
 };
 
+// Sistema svizzero stile Dutch FIDE:
+// - gruppi di punteggio, chi scende di gruppo (floater) il meno possibile
+// - nessuna rivincita, se esiste una soluzione senza
+// - preferenza di colore: chi ha avuto più Neri gioca Bianco,
+//   mai tre volte lo stesso colore di fila se si può evitare
+// - bye al giocatore più basso in classifica che non lo ha ancora avuto
 export function generaAccoppiamentiSvizzero(
   giocatori: GiocatoreBase[],
   partite: PartitaBase[],
@@ -114,15 +127,12 @@ export function generaAccoppiamentiSvizzero(
 ): Accoppiamento[] {
   const attivi = giocatori.filter((g) => !g.ritirato);
   const classifica = calcolaClassifica(attivi, partite);
+  const info = new Map(classifica.map((riga) => [riga.giocatore.id, riga]));
 
   const ordinati =
     turno === 1
       ? [...attivi].sort((a, b) => (b.elo ?? 0) - (a.elo ?? 0))
       : classifica.map((riga) => riga.giocatore);
-
-  const info = new Map(
-    classifica.map((riga) => [riga.giocatore.id, riga])
-  );
 
   const daAccoppiare = [...ordinati];
   const accoppiamenti: Accoppiamento[] = [];
@@ -136,11 +146,7 @@ export function generaAccoppiamentiSvizzero(
       }
     }
     const [bye] = daAccoppiare.splice(indiceBye, 1);
-    accoppiamenti.push({
-      bianco_id: bye.id,
-      nero_id: null,
-      risultato: "bye",
-    });
+    accoppiamenti.push({ bianco_id: bye.id, nero_id: null, risultato: "bye" });
   }
 
   if (turno === 1) {
@@ -157,35 +163,79 @@ export function generaAccoppiamentiSvizzero(
     return accoppiamenti;
   }
 
-  while (daAccoppiare.length > 0) {
-    const primo = daAccoppiare.shift()!;
-    const infoPrimo = info.get(primo.id);
+  const preferenzaColore = (id: string) => {
+    const riga = info.get(id);
+    if (!riga) return 0;
+    // positivo: vuole Bianco, negativo: vuole Nero
+    let preferenza = riga.neri - riga.bianchi;
+    const ultimi = riga.colori.slice(-2);
+    if (ultimi.length === 2 && ultimi[0] === ultimi[1]) {
+      preferenza += ultimi[0] === "N" ? 3 : -3;
+    }
+    return preferenza;
+  };
 
-    let indiceAvversario = daAccoppiare.findIndex(
-      (candidato) => !infoPrimo?.avversari.includes(candidato.id)
-    );
-    if (indiceAvversario === -1) indiceAvversario = 0;
+  const costoCoppia = (a: GiocatoreBase, b: GiocatoreBase) => {
+    const infoA = info.get(a.id);
+    const infoB = info.get(b.id);
+    if (!infoA || !infoB) return 0;
+    let costo = 0;
+    // rivincita: quasi proibita
+    if (infoA.avversari.includes(b.id)) costo += 100000;
+    // differenza di punteggio: i gruppi restano separati il più possibile
+    costo += Math.abs(infoA.punti - infoB.punti) * 1000;
+    // colori: penalizza chi non riceve il colore che gli spetta
+    const prefA = preferenzaColore(a.id);
+    const prefB = preferenzaColore(b.id);
+    if (prefA > 0 && prefB > 0) costo += Math.min(prefA, prefB) * 10;
+    if (prefA < 0 && prefB < 0) costo += Math.min(-prefA, -prefB) * 10;
+    // distanza in classifica: preferisce avversari vicini
+    const indiceA = ordinati.findIndex((g) => g.id === a.id);
+    const indiceB = ordinati.findIndex((g) => g.id === b.id);
+    costo += Math.abs(indiceA - indiceB);
+    return costo;
+  };
 
-    const [secondo] = daAccoppiare.splice(indiceAvversario, 1);
-    const infoSecondo = info.get(secondo.id);
+  // Ricerca con backtracking della combinazione a costo minimo.
+  // Con molti giocatori limita la ricerca ai candidati più vicini.
+  const cerca = (
+    rimasti: GiocatoreBase[]
+  ): { coppie: [GiocatoreBase, GiocatoreBase][]; costo: number } => {
+    if (rimasti.length === 0) return { coppie: [], costo: 0 };
+    const primo = rimasti[0];
+    const altri = rimasti.slice(1);
+    const candidati = altri
+      .map((candidato, indice) => ({
+        candidato,
+        indice,
+        costo: costoCoppia(primo, candidato),
+      }))
+      .sort((a, b) => a.costo - b.costo)
+      .slice(0, rimasti.length > 24 ? 6 : altri.length);
 
-    const bilanciamentoPrimo =
-      (infoPrimo?.bianchi ?? 0) - (infoPrimo?.neri ?? 0);
-    const bilanciamentoSecondo =
-      (infoSecondo?.bianchi ?? 0) - (infoSecondo?.neri ?? 0);
+    let migliore: { coppie: [GiocatoreBase, GiocatoreBase][]; costo: number } | null =
+      null;
+    for (const { candidato, indice, costo } of candidati) {
+      const restanti = altri.filter((_, i) => i !== indice);
+      const sotto = cerca(restanti);
+      const totale = costo + sotto.costo;
+      if (!migliore || totale < migliore.costo) {
+        migliore = { coppie: [[primo, candidato], ...sotto.coppie], costo: totale };
+        if (totale === 0) break;
+      }
+    }
+    return migliore!;
+  };
 
-    if (bilanciamentoPrimo <= bilanciamentoSecondo) {
-      accoppiamenti.push({
-        bianco_id: primo.id,
-        nero_id: secondo.id,
-        risultato: null,
-      });
+  const { coppie } = cerca(daAccoppiare);
+
+  for (const [a, b] of coppie) {
+    const prefA = preferenzaColore(a.id);
+    const prefB = preferenzaColore(b.id);
+    if (prefA >= prefB) {
+      accoppiamenti.push({ bianco_id: a.id, nero_id: b.id, risultato: null });
     } else {
-      accoppiamenti.push({
-        bianco_id: secondo.id,
-        nero_id: primo.id,
-        risultato: null,
-      });
+      accoppiamenti.push({ bianco_id: b.id, nero_id: a.id, risultato: null });
     }
   }
 
