@@ -3,6 +3,11 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import {
+  notePredefinite,
+  premiPredefiniti,
+  tempiDiGioco,
+} from "@/lib/opzioni-locandina";
 
 function oggiLocale() {
   const adesso = new Date();
@@ -25,7 +30,9 @@ export default function NuovoTorneoPage() {
   const [oraFine, setOraFine] = useState("");
   const [quota, setQuota] = useState("");
   const [tempo, setTempo] = useState("");
+  const [tempoPersonalizzato, setTempoPersonalizzato] = useState(false);
   const [premi, setPremi] = useState("");
+  const [premiPersonalizzati, setPremiPersonalizzati] = useState(false);
   const [scadenzaIscrizioni, setScadenzaIscrizioni] = useState("");
   const [maxGiocatori, setMaxGiocatori] = useState("");
   const [contatto, setContatto] = useState("");
@@ -259,20 +266,64 @@ export default function NuovoTorneoPage() {
               </div>
               <div>
                 <label className={labelClass}>Tempo di riflessione</label>
-                <input
-                  value={tempo}
-                  onChange={(e) => setTempo(e.target.value)}
-                  placeholder="10+5, 15+10..."
+                <select
+                  value={tempoPersonalizzato ? "personalizzato" : tempo}
+                  onChange={(e) => {
+                    if (e.target.value === "personalizzato") {
+                      setTempoPersonalizzato(true);
+                      setTempo("");
+                    } else {
+                      setTempoPersonalizzato(false);
+                      setTempo(e.target.value);
+                    }
+                  }}
                   className={inputClass}
-                />
+                >
+                  <option value="">Non indicato</option>
+                  {tempiDiGioco.map((opzione) => (
+                    <option key={opzione} value={opzione}>{opzione}</option>
+                  ))}
+                  <option value="personalizzato">Altro tempo...</option>
+                </select>
+                {tempoPersonalizzato && (
+                  <input
+                    value={tempo}
+                    onChange={(e) => setTempo(e.target.value)}
+                    placeholder="Scrivi il tempo di gioco"
+                    className={inputClass}
+                  />
+                )}
               </div>
               <div className="sm:col-span-2">
                 <label className={labelClass}>Premi</label>
-                <input
-                  value={premi}
-                  onChange={(e) => setPremi(e.target.value)}
+                <select
+                  value={premiPersonalizzati ? "personalizzato" : premi}
+                  onChange={(e) => {
+                    if (e.target.value === "personalizzato") {
+                      setPremiPersonalizzati(true);
+                      setPremi("");
+                    } else {
+                      setPremiPersonalizzati(false);
+                      setPremi(e.target.value);
+                    }
+                  }}
                   className={inputClass}
-                />
+                >
+                  <option value="">Non indicati</option>
+                  {premiPredefiniti.map((opzione) => (
+                    <option key={opzione} value={opzione}>{opzione}</option>
+                  ))}
+                  <option value="personalizzato">Scrivo io i premi...</option>
+                </select>
+                {premiPersonalizzati && (
+                  <textarea
+                    value={premi}
+                    onChange={(e) => setPremi(e.target.value)}
+                    placeholder="Esempio: 1° classificato..., 2° classificato..."
+                    className={inputClass}
+                    rows={3}
+                  />
+                )}
               </div>
               <div>
                 <label className={labelClass}>Scadenza iscrizioni</label>
@@ -306,9 +357,30 @@ export default function NuovoTorneoPage() {
                 <textarea
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
+                  placeholder="Scrivi le note del torneo, oppure aggiungi i blocchetti qui sotto"
                   className={inputClass}
-                  rows={3}
+                  rows={4}
                 />
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {notePredefinite.map((opzione) => (
+                    <button
+                      key={opzione}
+                      type="button"
+                      onClick={() =>
+                        setNote((attuali) =>
+                          attuali.includes(opzione)
+                            ? attuali
+                            : attuali.trim()
+                              ? `${attuali.trim()}\n${opzione}`
+                              : opzione
+                        )
+                      }
+                      className="rounded-full border border-neutral-300 bg-white px-3 py-1 text-left text-sm"
+                    >
+                      + Aggiungi: {opzione}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
           </details>

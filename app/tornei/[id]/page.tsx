@@ -14,6 +14,11 @@ import {
   turniEliminazione,
 } from "@/lib/eliminazione";
 import { nomeFileCsv, numeroCsv, scaricaCsv } from "@/lib/csv";
+import {
+  notePredefinite,
+  premiPredefiniti,
+  tempiDiGioco,
+} from "@/lib/opzioni-locandina";
 
 type Torneo = {
   id: string;
@@ -168,11 +173,14 @@ function TorneoPageInterna() {
   const [modTurni, setModTurni] = useState(5);
   const [modLuogo, setModLuogo] = useState("");
   const [modData, setModData] = useState("");
+  const [dataMinima, setDataMinima] = useState("");
   const [modOra, setModOra] = useState("");
   const [modOraFine, setModOraFine] = useState("");
   const [modQuota, setModQuota] = useState("");
   const [modTempo, setModTempo] = useState("");
+  const [modTempoPersonalizzato, setModTempoPersonalizzato] = useState(false);
   const [modPremi, setModPremi] = useState("");
+  const [modPremiPersonalizzati, setModPremiPersonalizzati] = useState(false);
   const [modScadenza, setModScadenza] = useState("");
   const [modMaxGiocatori, setModMaxGiocatori] = useState("");
   const [modContatto, setModContatto] = useState("");
@@ -256,6 +264,7 @@ function TorneoPageInterna() {
   }, [params.id, router]);
 
   useEffect(() => {
+    setDataMinima(oggiLocale());
     carica();
   }, [carica]);
 
@@ -500,6 +509,12 @@ function TorneoPageInterna() {
     setModMaxGiocatori(torneo.max_giocatori?.toString() ?? "");
     setModContatto(torneo.contatto ?? "");
     setModNote(torneo.note ?? "");
+    setModTempoPersonalizzato(
+      Boolean(torneo.tempo && !tempiDiGioco.includes(torneo.tempo))
+    );
+    setModPremiPersonalizzati(
+      Boolean(torneo.premi && !premiPredefiniti.includes(torneo.premi))
+    );
     setImpostazioniAperte(true);
   }
 
@@ -1081,7 +1096,7 @@ function TorneoPageInterna() {
             </div>
             <div>
               <label className={labelClass}>Data</label>
-              <input type="date" min={oggiLocale()} value={modData} onChange={(e) => setModData(e.target.value)} className={inputClass} />
+              <input type="date" min={dataMinima || undefined} value={modData} onChange={(e) => setModData(e.target.value)} className={inputClass} />
             </div>
             <div>
               <label className={labelClass}>Ora di inizio</label>
@@ -1097,11 +1112,53 @@ function TorneoPageInterna() {
             </div>
             <div>
               <label className={labelClass}>Tempo di riflessione</label>
-              <input value={modTempo} onChange={(e) => setModTempo(e.target.value)} className={inputClass} />
+              <select
+                value={modTempoPersonalizzato ? "personalizzato" : modTempo}
+                onChange={(e) => {
+                  if (e.target.value === "personalizzato") {
+                    setModTempoPersonalizzato(true);
+                    setModTempo("");
+                  } else {
+                    setModTempoPersonalizzato(false);
+                    setModTempo(e.target.value);
+                  }
+                }}
+                className={inputClass}
+              >
+                <option value="">Non indicato</option>
+                {tempiDiGioco.map((opzione) => (
+                  <option key={opzione} value={opzione}>{opzione}</option>
+                ))}
+                <option value="personalizzato">Altro tempo...</option>
+              </select>
+              {modTempoPersonalizzato && (
+                <input value={modTempo} onChange={(e) => setModTempo(e.target.value)} placeholder="Scrivi il tempo di gioco" className={inputClass} />
+              )}
             </div>
             <div className="sm:col-span-2">
               <label className={labelClass}>Premi</label>
-              <input value={modPremi} onChange={(e) => setModPremi(e.target.value)} className={inputClass} />
+              <select
+                value={modPremiPersonalizzati ? "personalizzato" : modPremi}
+                onChange={(e) => {
+                  if (e.target.value === "personalizzato") {
+                    setModPremiPersonalizzati(true);
+                    setModPremi("");
+                  } else {
+                    setModPremiPersonalizzati(false);
+                    setModPremi(e.target.value);
+                  }
+                }}
+                className={inputClass}
+              >
+                <option value="">Non indicati</option>
+                {premiPredefiniti.map((opzione) => (
+                  <option key={opzione} value={opzione}>{opzione}</option>
+                ))}
+                <option value="personalizzato">Scrivo io i premi...</option>
+              </select>
+              {modPremiPersonalizzati && (
+                <textarea value={modPremi} onChange={(e) => setModPremi(e.target.value)} placeholder="Esempio: 1° classificato..., 2° classificato..." className={inputClass} rows={3} />
+              )}
             </div>
             <div>
               <label className={labelClass}>Scadenza iscrizioni</label>
@@ -1117,7 +1174,33 @@ function TorneoPageInterna() {
             </div>
             <div className="sm:col-span-2">
               <label className={labelClass}>Note</label>
-              <textarea value={modNote} onChange={(e) => setModNote(e.target.value)} className={inputClass} rows={3} />
+              <textarea
+                value={modNote}
+                onChange={(e) => setModNote(e.target.value)}
+                placeholder="Scrivi le note del torneo, oppure aggiungi i blocchetti qui sotto"
+                className={inputClass}
+                rows={4}
+              />
+              <div className="mt-3 flex flex-wrap gap-2">
+                {notePredefinite.map((opzione) => (
+                  <button
+                    key={opzione}
+                    type="button"
+                    onClick={() =>
+                      setModNote((attuali) =>
+                        attuali.includes(opzione)
+                          ? attuali
+                          : attuali.trim()
+                            ? `${attuali.trim()}\n${opzione}`
+                            : opzione
+                      )
+                    }
+                    className="rounded-full border border-neutral-300 bg-white px-3 py-1 text-left text-sm"
+                  >
+                    + Aggiungi: {opzione}
+                  </button>
+                ))}
+              </div>
             </div>
             <div className="flex justify-end gap-3 sm:col-span-2">
               <button type="button" onClick={() => setImpostazioniAperte(false)} className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm">Annulla</button>
