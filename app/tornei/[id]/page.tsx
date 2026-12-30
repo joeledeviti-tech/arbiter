@@ -39,6 +39,12 @@ type Torneo = {
   note: string | null;
   stato: string;
   pubblico: boolean;
+  iscrizioni_aperte: boolean;
+  premi_cumulabili: boolean;
+  premi_posti_generali: number;
+  premi_categoria: boolean;
+  premi_senza_elo: boolean;
+  premi_fascia_elo: number | null;
 };
 
 type Giocatore = {
@@ -60,6 +66,18 @@ type Partita = {
   bianco_id: string | null;
   nero_id: string | null;
   risultato: string | null;
+};
+
+type Iscrizione = {
+  id: string;
+  nome: string;
+  cognome: string;
+  elo: number | null;
+  categoria: string | null;
+  club: string | null;
+  contatto: string | null;
+  stato: string;
+  created_at: string;
 };
 
 type MembroStaff = {
@@ -139,6 +157,7 @@ function TorneoPageInterna() {
   const [giocatori, setGiocatori] = useState<Giocatore[]>([]);
   const [partite, setPartite] = useState<Partita[]>([]);
   const [staff, setStaff] = useState<MembroStaff[]>([]);
+  const [iscrizioni, setIscrizioni] = useState<Iscrizione[]>([]);
   const [ruoloTorneo, setRuoloTorneo] = useState<string | null>(null);
   const [sonoCreatore, setSonoCreatore] = useState(false);
   const [turnoVisto, setTurnoVisto] = useState<number | null>(null);
@@ -196,6 +215,12 @@ function TorneoPageInterna() {
   const [modContatto, setModContatto] = useState("");
   const [modNote, setModNote] = useState("");
   const [modPubblico, setModPubblico] = useState(false);
+  const [modIscrizioniAperte, setModIscrizioniAperte] = useState(false);
+  const [modPremiCumulabili, setModPremiCumulabili] = useState(false);
+  const [modPremiPostiGenerali, setModPremiPostiGenerali] = useState(3);
+  const [modPremiCategoria, setModPremiCategoria] = useState(true);
+  const [modPremiSenzaElo, setModPremiSenzaElo] = useState(false);
+  const [modPremiFasciaElo, setModPremiFasciaElo] = useState("");
 
   const puoArbitrare =
     sonoCreatore || ruoloTorneo === "arbitro" || ruoloTorneo === "entrambi";
@@ -272,6 +297,15 @@ function TorneoPageInterna() {
       .order("scacchiera", { ascending: true });
 
     setPartite(partiteData ?? []);
+
+    const { data: iscrizioniData } = await supabase
+      .from("iscrizioni")
+      .select("*")
+      .eq("tournament_id", params.id)
+      .eq("stato", "in_attesa")
+      .order("created_at", { ascending: true });
+
+    setIscrizioni(iscrizioniData ?? []);
   }, [params.id, router]);
 
   useEffect(() => {
@@ -298,13 +332,76 @@ function TorneoPageInterna() {
     });
   }, [staff, mioId]);
 
-  const giocatoriPerId = useMemo(() => {
-    return new Map(giocatori.map((g) => [g.id, g]));
-  }, [giocatori]);
-
   const classifica = useMemo(() => {
     return calcolaClassifica(giocatori, partite);
   }, [giocatori, partite]);
+
+  const vincitoriPremi = useMemo(() => {
+    if (!torneo) return [];
+    const premi: Array<{ premio: string; giocatore: (typeof classifica)[number]["giocatore"]; punti: number }> = [];
+    const giaPremiati = new Set<string>();
+    const puoVincere = (id: string) =>
+      torneo.premi_cumulabili || !giaPremiati.has(id);
+    const assegna = (
+      premio: string,
+      righe: typeof classifica
+    ) => {
+      const riga = righe.find((r) => puoVincere(r.giocatore.id));
+      if (!riga) return;
+      premi.push({ premio, giocatore: riga.giocatore, punti: riga.punti });
+      giaPremiati.add(riga.giocatore.id);
+    };
+
+    const posti = torneo.premi_posti_generali ?? 3;
+    for (let posto = 1; posto <= posti; posto++) {
+      const riga = classifica[posto - 1];
+      if (!riga) break;
+      premi.push({
+        premio: posto === 1 ? "Vincitore del torneo" : `${posto}° classificato`,
+        giocatore: riga.giocatore,
+        punti: riga.punti,
+      });
+      giaPremiati.add(riga.giocatore.id);
+    }
+
+    if (torneo.premi_categoria) {
+      const categorie = [
+        ...new Set(
+          classifica
+            .map((r) => r.giocatore.categoria?.trim())
+            .filter((c): c is string => Boolean(c))
+        ),
+      ].sort((a, b) => a.localeCompare(b, "it"));
+      for (const categoria of categorie) {
+        assegna(
+          `Miglior ${categoria}`,
+          classifica.filter((r) => r.giocatore.categoria?.trim() === categoria)
+        );
+      }
+    }
+
+    if (torneo.premi_senza_elo) {
+      assegna(
+        "Miglior senza Elo",
+        classifica.filter((r) => !r.giocatore.elo)
+      );
+    }
+
+    if (torneo.premi_fascia_elo) {
+      assegna(
+        `Miglior Elo sotto ${torneo.premi_fascia_elo}`,
+        classifica.filter(
+          (r) => r.giocatore.elo && r.giocatore.elo < torneo.premi_fascia_elo!
+        )
+      );
+    }
+
+    return premi;
+  }, [torneo, classifica]);
+
+  const giocatoriPerId = useMemo(() => {
+    return new Map(giocatori.map((g) => [g.id, g]));
+  }, [giocatori]);
 
   const ultimoTurno = useMemo(() => {
     if (partite.length === 0) return 0;
@@ -504,20 +601,30 @@ function TorneoPageInterna() {
     }, 100);
   }
 
-  async function copiaLinkPubblico() {
+  async function copiaLinkPubblico(iscrizione = false) {
     if (!torneo) return;
     const origine =
       window.location.hostname === "localhost" ||
       window.location.hostname === "127.0.0.1"
         ? "https://arbiter-beige.vercel.app"
         : window.location.origin;
-    const link = `${origine}/pubblico/${torneo.id}`;
+    const link = `${origine}/pubblico/${torneo.id}${iscrizione ? "#iscrizione" : ""}`;
     try {
       await navigator.clipboard.writeText(link);
-      setMessaggio("Link pubblico copiato: incollalo dove vuoi condividerlo.");
+      setMessaggio(iscrizione ? "Link iscrizione copiato." : "Link pubblico copiato.");
     } catch {
       setMessaggio(`Link pubblico: ${link}`);
     }
+  }
+
+  function linkPubblicoTesto(iscrizione = false) {
+    if (!torneo) return "";
+    const origine =
+      window.location.hostname === "localhost" ||
+      window.location.hostname === "127.0.0.1"
+        ? "https://arbiter-beige.vercel.app"
+        : window.location.origin;
+    return `${origine}/pubblico/${torneo.id}${iscrizione ? "#iscrizione" : ""}`;
   }
 
   function apriImpostazioni() {
@@ -537,6 +644,12 @@ function TorneoPageInterna() {
     setModContatto(torneo.contatto ?? "");
     setModNote(torneo.note ?? "");
     setModPubblico(torneo.pubblico ?? false);
+    setModIscrizioniAperte(torneo.iscrizioni_aperte ?? false);
+    setModPremiCumulabili(torneo.premi_cumulabili ?? false);
+    setModPremiPostiGenerali(torneo.premi_posti_generali ?? 3);
+    setModPremiCategoria(torneo.premi_categoria ?? true);
+    setModPremiSenzaElo(torneo.premi_senza_elo ?? false);
+    setModPremiFasciaElo(torneo.premi_fascia_elo?.toString() ?? "");
     setModTempoPersonalizzato(
       Boolean(torneo.tempo && !tempiDiGioco.includes(torneo.tempo))
     );
@@ -579,6 +692,12 @@ function TorneoPageInterna() {
         contatto: modContatto || null,
         note: modNote || null,
         pubblico: modPubblico,
+        iscrizioni_aperte: modIscrizioniAperte,
+        premi_cumulabili: modPremiCumulabili,
+        premi_posti_generali: modPremiPostiGenerali,
+        premi_categoria: modPremiCategoria,
+        premi_senza_elo: modPremiSenzaElo,
+        premi_fascia_elo: modPremiFasciaElo ? Number(modPremiFasciaElo) : null,
       })
       .eq("id", torneo.id);
 
@@ -637,6 +756,34 @@ function TorneoPageInterna() {
     }
     setTurnoVisto(null);
     setMessaggio(data);
+    carica();
+  }
+
+  async function accettaIscrizione(iscrizione: Iscrizione) {
+    const supabase = createClient();
+    const { error } = await supabase.rpc("accetta_iscrizione", {
+      p_iscrizione_id: iscrizione.id,
+    });
+    if (error) {
+      setMessaggio("Errore iscrizione: " + error.message);
+      return;
+    }
+    setMessaggio(
+      `${iscrizione.cognome} ${iscrizione.nome} è iscritto al torneo.`
+    );
+    carica();
+  }
+
+  async function rifiutaIscrizione(iscrizione: Iscrizione) {
+    const supabase = createClient();
+    const { error } = await supabase
+      .from("iscrizioni")
+      .update({ stato: "rifiutata" })
+      .eq("id", iscrizione.id);
+    if (error) {
+      setMessaggio("Errore iscrizione: " + error.message);
+      return;
+    }
     carica();
   }
 
@@ -857,10 +1004,7 @@ function TorneoPageInterna() {
           </p>
         )}
         <div className="mt-6 flex flex-wrap gap-3">
-          <a href={`/tornei/${torneo.id}/locandina`} className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm">Genera locandina</a>
-          {torneo.pubblico && (
-            <button onClick={copiaLinkPubblico} className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm">Copia link pubblico</button>
-          )}
+          <a href={`/tornei/${torneo.id}/locandina`} className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm">Genera bando</a>
           {puoOrganizzare && (
             <a href={`/tornei/${torneo.id}/invita`} className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm">Invita</a>
           )}
@@ -996,6 +1140,33 @@ function TorneoPageInterna() {
           </div>
         </section>
 
+        {puoOrganizzare && iscrizioni.length > 0 && (
+          <section className="mt-14">
+            <h2 className="text-2xl font-semibold">
+              Iscrizioni in attesa ({iscrizioni.length})
+            </h2>
+            <div className="mt-6 space-y-3">
+              {iscrizioni.map((iscrizione) => (
+                <div key={iscrizione.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50 p-4">
+                  <div>
+                    <p className="font-medium">{iscrizione.cognome} {iscrizione.nome}</p>
+                    <p className="text-sm text-neutral-600">
+                      {iscrizione.elo ? `Elo ${iscrizione.elo}` : "Senza Elo"}
+                      {iscrizione.categoria ? ` · ${iscrizione.categoria}` : ""}
+                      {iscrizione.club ? ` · ${iscrizione.club}` : ""}
+                      {iscrizione.contatto ? ` · ${iscrizione.contatto}` : ""}
+                    </p>
+                  </div>
+                  <div className="flex gap-2">
+                    <button onClick={() => accettaIscrizione(iscrizione)} className="rounded-md bg-neutral-900 px-4 py-2 text-sm text-white">Accetta</button>
+                    <button onClick={() => rifiutaIscrizione(iscrizione)} className="rounded-md border border-red-300 bg-white px-4 py-2 text-sm text-red-700">Rifiuta</button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
         <section className="mt-14">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-2xl font-semibold">Giocatori ({giocatori.length})</h2>
@@ -1089,6 +1260,26 @@ function TorneoPageInterna() {
                 </p>
                 <p className="mt-1 text-sm text-neutral-300">
                   {classifica[0].punti} punti · Buchholz {classifica[0].buchholz} · {classifica[0].vittorie} vittorie
+                </p>
+              </div>
+            )}
+
+            {vincitoriPremi.length > 0 && (
+              <div className="mt-6 rounded-lg border border-neutral-200 p-5">
+                <h3 className="text-lg font-semibold">Vincitori dei premi</h3>
+                <div className="mt-4 space-y-3">
+                  {vincitoriPremi.map((vincitore) => (
+                    <div key={vincitore.premio} className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-100 pb-3 last:border-0 last:pb-0">
+                      <span className="text-sm text-neutral-600">{vincitore.premio}</span>
+                      <span className="font-medium">
+                        {vincitore.giocatore.cognome} {vincitore.giocatore.nome}
+                        <span className="text-sm text-neutral-500"> · {vincitore.punti} punti</span>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+                <p className="mt-4 text-sm text-neutral-500">
+                  Premi {torneo.premi_cumulabili ? "cumulabili" : "non cumulabili"}.
                 </p>
               </div>
             )}
@@ -1293,6 +1484,40 @@ function TorneoPageInterna() {
                 ))}
               </div>
             </div>
+            <div className="rounded-md border border-neutral-200 p-4 sm:col-span-2">
+              <p className="font-medium">Premi automatici</p>
+              <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label className={labelClass}>Premi classifica generale</label>
+                  <select value={modPremiPostiGenerali} onChange={(e) => setModPremiPostiGenerali(Number(e.target.value))} className={inputClass}>
+                    <option value={0}>Nessuno</option>
+                    <option value={1}>Solo il vincitore</option>
+                    <option value={2}>Primi 2</option>
+                    <option value={3}>Primi 3</option>
+                    <option value={5}>Primi 5</option>
+                  </select>
+                </div>
+                <div>
+                  <label className={labelClass}>Premio fascia Elo (sotto)</label>
+                  <input type="number" value={modPremiFasciaElo} onChange={(e) => setModPremiFasciaElo(e.target.value)} placeholder="Esempio 1600, vuoto = nessuno" className={inputClass} />
+                </div>
+                <label className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" checked={modPremiCategoria} onChange={(e) => setModPremiCategoria(e.target.checked)} />
+                  Miglior giocatore per ogni categoria
+                </label>
+                <label className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" checked={modPremiSenzaElo} onChange={(e) => setModPremiSenzaElo(e.target.checked)} />
+                  Miglior giocatore senza Elo
+                </label>
+                <label className="flex items-start gap-2 text-sm sm:col-span-2">
+                  <input type="checkbox" checked={modPremiCumulabili} onChange={(e) => setModPremiCumulabili(e.target.checked)} className="mt-1" />
+                  <span>
+                    Premi cumulabili
+                    <span className="block text-neutral-600">Se non è spuntato, chi vince un premio generale lascia il premio speciale al prossimo.</span>
+                  </span>
+                </label>
+              </div>
+            </div>
             <label className="flex items-start gap-3 rounded-md border border-neutral-200 p-4 text-sm sm:col-span-2">
               <input type="checkbox" checked={modPubblico} onChange={(e) => setModPubblico(e.target.checked)} className="mt-1" />
               <span>
@@ -1300,6 +1525,29 @@ function TorneoPageInterna() {
                 <span className="block text-neutral-600">Chi ha il link vede classifica e accoppiamenti senza account, senza poter modificare niente.</span>
               </span>
             </label>
+            {modPubblico && (
+              <div className="rounded-md border border-neutral-200 bg-neutral-50 p-4 text-sm sm:col-span-2">
+                <p className="font-medium">Link per vedere turni e classifica</p>
+                <p className="mt-2 break-all text-neutral-600">{linkPubblicoTesto()}</p>
+                <button type="button" onClick={() => copiaLinkPubblico()} className="mt-3 rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm">Copia link</button>
+                <p className="mt-2 text-neutral-500">Il link funziona dopo aver salvato le modifiche.</p>
+              </div>
+            )}
+            <label className="flex items-start gap-3 rounded-md border border-neutral-200 p-4 text-sm sm:col-span-2">
+              <input type="checkbox" checked={modIscrizioniAperte} onChange={(e) => setModIscrizioniAperte(e.target.checked)} className="mt-1" />
+              <span>
+                <span className="font-medium">Iscrizioni dal link pubblico</span>
+                <span className="block text-neutral-600">I giocatori si iscrivono dal link pubblico. Le iscrizioni arrivano in attesa e le accetti tu. Serve anche il link pubblico attivo.</span>
+              </span>
+            </label>
+            {modPubblico && modIscrizioniAperte && (
+              <div className="rounded-md border border-neutral-200 bg-neutral-50 p-4 text-sm sm:col-span-2">
+                <p className="font-medium">Link per iscriversi</p>
+                <p className="mt-2 break-all text-neutral-600">{linkPubblicoTesto(true)}</p>
+                <button type="button" onClick={() => copiaLinkPubblico(true)} className="mt-3 rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm">Copia link iscrizione</button>
+                <p className="mt-2 text-neutral-500">Il link funziona dopo aver salvato le modifiche.</p>
+              </div>
+            )}
             <div className="flex justify-end gap-3 sm:col-span-2">
               <button type="button" onClick={() => setImpostazioniAperte(false)} className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm">Annulla</button>
               <button type="submit" className="rounded-md bg-neutral-900 px-4 py-2 text-sm text-white">Salva modifiche</button>

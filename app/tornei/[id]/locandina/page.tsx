@@ -395,7 +395,7 @@ function LocandinaPageInterna() {
     const canvas = canvasRef.current;
     if (!canvas || !torneo) return;
     const link = document.createElement("a");
-    link.download = `locandina-${torneo.nome
+    link.download = `bando-${torneo.nome
       .toLowerCase()
       .replaceAll(" ", "-")}.png`;
     link.href = canvas.toDataURL("image/png");
@@ -405,7 +405,7 @@ function LocandinaPageInterna() {
   return (
     <main className="min-h-screen bg-neutral-50 text-neutral-900">
       <div className="mx-auto max-w-3xl px-6 py-16">
-        <h1 className="text-3xl font-semibold">Locandina del torneo</h1>
+        <h1 className="text-3xl font-semibold">Bando del torneo</h1>
         <p className="mt-3 text-neutral-600">
           Scegli lo stile: l&apos;anteprima cambia subito e i dati sono quelli
           del torneo.
@@ -441,7 +441,7 @@ function LocandinaPageInterna() {
               onClick={scarica}
               className="mt-6 rounded-md bg-neutral-900 px-5 py-3 text-white"
             >
-              Scarica locandina
+              Scarica bando
             </button>
           </>
         )}

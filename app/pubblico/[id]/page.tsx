@@ -16,6 +16,9 @@ type Torneo = {
   tempo: string | null;
   stato: string;
   pubblico: boolean;
+  iscrizioni_aperte: boolean;
+  scadenza_iscrizioni: string | null;
+  max_giocatori: number | null;
 };
 
 type Giocatore = {
@@ -62,6 +65,15 @@ function PubblicoPageInterna() {
   const [partite, setPartite] = useState<Partita[]>([]);
   const [messaggio, setMessaggio] = useState("Caricamento...");
   const [turnoVisto, setTurnoVisto] = useState<number | null>(null);
+  const [iscNome, setIscNome] = useState("");
+  const [iscCognome, setIscCognome] = useState("");
+  const [iscElo, setIscElo] = useState("");
+  const [iscCategoria, setIscCategoria] = useState("");
+  const [iscClub, setIscClub] = useState("");
+  const [iscContatto, setIscContatto] = useState("");
+  const [iscMessaggio, setIscMessaggio] = useState("");
+  const [iscInviata, setIscInviata] = useState(false);
+  const [iscCaricamento, setIscCaricamento] = useState(false);
 
   useEffect(() => {
     async function carica() {
@@ -123,6 +135,31 @@ function PubblicoPageInterna() {
   const turnoMostrato = turnoVisto ?? ultimoTurno;
   const partiteTurno = partite.filter((p) => p.turno === turnoMostrato);
 
+  async function inviaIscrizione(e: React.FormEvent) {
+    e.preventDefault();
+    if (!torneo) return;
+    setIscMessaggio("");
+    setIscCaricamento(true);
+    const supabase = createClient();
+    const { error } = await supabase.from("iscrizioni").insert({
+      tournament_id: torneo.id,
+      nome: iscNome.trim(),
+      cognome: iscCognome.trim(),
+      elo: iscElo ? Number(iscElo) : null,
+      categoria: iscCategoria.trim() || null,
+      club: iscClub.trim() || null,
+      contatto: iscContatto.trim() || null,
+    });
+    setIscCaricamento(false);
+    if (error) {
+      setIscMessaggio(
+        "Iscrizione non riuscita: le iscrizioni potrebbero essere chiuse."
+      );
+      return;
+    }
+    setIscInviata(true);
+  }
+
   function nomeGiocatore(id: string | null) {
     if (!id) return "Bye";
     const giocatore = giocatoriPerId.get(id);
@@ -156,6 +193,51 @@ function PubblicoPageInterna() {
             .filter(Boolean)
             .join(" · ")}
         </p>
+
+        {torneo.iscrizioni_aperte && (
+          <section id="iscrizione" className="mt-12 rounded-lg border border-neutral-200 bg-white p-6">
+            <h2 className="text-2xl font-semibold">Iscriviti al torneo</h2>
+            {iscInviata ? (
+              <p className="mt-4 text-neutral-700">
+                Iscrizione inviata. L&apos;organizzatore la controllerà e ti
+                confermerà la partecipazione.
+              </p>
+            ) : (
+              <form onSubmit={inviaIscrizione} className="mt-6 grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="block text-sm font-medium">Nome</label>
+                  <input required value={iscNome} onChange={(e) => setIscNome(e.target.value)} className="mt-1 w-full rounded-md border border-neutral-300 bg-white px-3 py-2" />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium">Cognome</label>
+                  <input required value={iscCognome} onChange={(e) => setIscCognome(e.target.value)} className="mt-1 w-full rounded-md border border-neutral-300 bg-white px-3 py-2" />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium">Elo (se ce l&apos;hai)</label>
+                  <input type="number" value={iscElo} onChange={(e) => setIscElo(e.target.value)} placeholder="1600" className="mt-1 w-full rounded-md border border-neutral-300 bg-white px-3 py-2" />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium">Categoria</label>
+                  <input value={iscCategoria} onChange={(e) => setIscCategoria(e.target.value)} placeholder="U16, Over 65..." className="mt-1 w-full rounded-md border border-neutral-300 bg-white px-3 py-2" />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium">Club</label>
+                  <input value={iscClub} onChange={(e) => setIscClub(e.target.value)} className="mt-1 w-full rounded-md border border-neutral-300 bg-white px-3 py-2" />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium">Telefono o email</label>
+                  <input value={iscContatto} onChange={(e) => setIscContatto(e.target.value)} className="mt-1 w-full rounded-md border border-neutral-300 bg-white px-3 py-2" />
+                </div>
+                {iscMessaggio && (
+                  <p className="text-sm text-red-700 sm:col-span-2">{iscMessaggio}</p>
+                )}
+                <button type="submit" disabled={iscCaricamento} className="rounded-md bg-neutral-900 px-5 py-3 text-white disabled:opacity-50 sm:col-span-2">
+                  {iscCaricamento ? "Invio..." : "Invia iscrizione"}
+                </button>
+              </form>
+            )}
+          </section>
+        )}
 
         <section className="mt-12">
           <h2 className="text-2xl font-semibold">Classifica</h2>

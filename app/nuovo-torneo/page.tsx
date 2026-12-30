@@ -37,6 +37,11 @@ export default function NuovoTorneoPage() {
   const [maxGiocatori, setMaxGiocatori] = useState("");
   const [contatto, setContatto] = useState("");
   const [note, setNote] = useState("");
+  const [premiCumulabili, setPremiCumulabili] = useState(false);
+  const [premiPostiGenerali, setPremiPostiGenerali] = useState(3);
+  const [premiCategoria, setPremiCategoria] = useState(true);
+  const [premiSenzaElo, setPremiSenzaElo] = useState(false);
+  const [premiFasciaElo, setPremiFasciaElo] = useState("");
   const [messaggio, setMessaggio] = useState("");
   const [caricamento, setCaricamento] = useState(false);
 
@@ -110,6 +115,11 @@ export default function NuovoTorneoPage() {
         max_giocatori: maxGiocatori ? Number(maxGiocatori) : null,
         contatto: contatto || null,
         note: note || null,
+        premi_cumulabili: premiCumulabili,
+        premi_posti_generali: premiPostiGenerali,
+        premi_categoria: premiCategoria,
+        premi_senza_elo: premiSenzaElo,
+        premi_fascia_elo: premiFasciaElo ? Number(premiFasciaElo) : null,
         stato: "bozza",
       })
       .select("id")
@@ -250,7 +260,7 @@ export default function NuovoTorneoPage() {
 
           <details className="rounded-md border border-neutral-200 p-4 sm:col-span-2">
             <summary className="cursor-pointer font-medium">
-              Dati per la locandina
+              Dati per il bando
             </summary>
             <div className="mt-5 grid gap-5 sm:grid-cols-2">
               <div>
@@ -382,6 +392,53 @@ export default function NuovoTorneoPage() {
                   ))}
                 </div>
               </div>
+            </div>
+          </details>
+
+          <details className="rounded-md border border-neutral-200 p-4 sm:col-span-2">
+            <summary className="cursor-pointer font-medium">
+              Premi automatici
+            </summary>
+            <div className="mt-5 grid gap-4 sm:grid-cols-2">
+              <div>
+                <label className={labelClass}>Premi classifica generale</label>
+                <select
+                  value={premiPostiGenerali}
+                  onChange={(e) => setPremiPostiGenerali(Number(e.target.value))}
+                  className={inputClass}
+                >
+                  <option value={0}>Nessuno</option>
+                  <option value={1}>Solo il vincitore</option>
+                  <option value={2}>Primi 2</option>
+                  <option value={3}>Primi 3</option>
+                  <option value={5}>Primi 5</option>
+                </select>
+              </div>
+              <div>
+                <label className={labelClass}>Premio fascia Elo (sotto)</label>
+                <input
+                  type="number"
+                  value={premiFasciaElo}
+                  onChange={(e) => setPremiFasciaElo(e.target.value)}
+                  placeholder="Esempio 1600, vuoto = nessuno"
+                  className={inputClass}
+                />
+              </div>
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={premiCategoria} onChange={(e) => setPremiCategoria(e.target.checked)} />
+                Miglior giocatore per ogni categoria
+              </label>
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={premiSenzaElo} onChange={(e) => setPremiSenzaElo(e.target.checked)} />
+                Miglior giocatore senza Elo
+              </label>
+              <label className="flex items-start gap-2 text-sm sm:col-span-2">
+                <input type="checkbox" checked={premiCumulabili} onChange={(e) => setPremiCumulabili(e.target.checked)} className="mt-1" />
+                <span>
+                  Premi cumulabili
+                  <span className="block text-neutral-600">Se non è spuntato, chi vince un premio generale lascia il premio speciale al prossimo.</span>
+                </span>
+              </label>
             </div>
           </details>
 
