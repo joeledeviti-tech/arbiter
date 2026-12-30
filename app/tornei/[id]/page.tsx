@@ -341,7 +341,46 @@ function TorneoPageInterna() {
   }, [staff, mioId]);
 
   const classifica = useMemo(() => {
-    return calcolaClassifica(giocatori, partite);
+    const base = calcolaClassifica(giocatori, partite);
+    const puntiPerId = new Map(base.map((r) => [r.giocatore.id, r.punti]));
+    const extra = (giocatoreId: string) => {
+      const puntiAvversari: number[] = [];
+      let sonnebornBerger = 0;
+      for (const partita of partite) {
+        if (!partita.risultato || partita.risultato === "bye") continue;
+        const conBianco = partita.bianco_id === giocatoreId;
+        const conNero = partita.nero_id === giocatoreId;
+        if (!conBianco && !conNero) continue;
+        const avversarioId = conBianco ? partita.nero_id : partita.bianco_id;
+        if (!avversarioId) continue;
+        const puntiAvversario = puntiPerId.get(avversarioId) ?? 0;
+        puntiAvversari.push(puntiAvversario);
+        const vinto =
+          (conBianco && (partita.risultato === "1-0" || partita.risultato === "1-0F")) ||
+          (conNero && (partita.risultato === "0-1" || partita.risultato === "0-1F"));
+        if (vinto) sonnebornBerger += puntiAvversario;
+        else if (partita.risultato === "1/2-1/2") sonnebornBerger += puntiAvversario / 2;
+      }
+      const buchholz = puntiAvversari.reduce((somma, p) => somma + p, 0);
+      return {
+        buchholzCut:
+          puntiAvversari.length > 0 ? buchholz - Math.min(...puntiAvversari) : 0,
+        sonnebornBerger,
+      };
+    };
+    // Ordine spareggi dei tornei veri: punti, Buchholz Cut 1, Buchholz,
+    // Sonneborn-Berger, vittorie, Elo.
+    return [...base].sort((a, b) => {
+      if (b.punti !== a.punti) return b.punti - a.punti;
+      const ea = extra(a.giocatore.id);
+      const eb = extra(b.giocatore.id);
+      if (eb.buchholzCut !== ea.buchholzCut) return eb.buchholzCut - ea.buchholzCut;
+      if (b.buchholz !== a.buchholz) return b.buchholz - a.buchholz;
+      if (eb.sonnebornBerger !== ea.sonnebornBerger)
+        return eb.sonnebornBerger - ea.sonnebornBerger;
+      if (b.vittorie !== a.vittorie) return b.vittorie - a.vittorie;
+      return (b.giocatore.elo ?? 0) - (a.giocatore.elo ?? 0);
+    });
   }, [giocatori, partite]);
 
   const vincitoriPremi = useMemo(() => {
@@ -437,11 +476,38 @@ function TorneoPageInterna() {
     ultimoTurno >= turniTotali &&
     !risultatiMancanti;
 
+  function spareggiExtra(giocatoreId: string) {
+    const puntiPerId = new Map(classifica.map((r) => [r.giocatore.id, r.punti]));
+    const puntiAvversari: number[] = [];
+    let sonnebornBerger = 0;
+    for (const partita of partite) {
+      if (!partita.risultato || partita.risultato === "bye") continue;
+      const conBianco = partita.bianco_id === giocatoreId;
+      const conNero = partita.nero_id === giocatoreId;
+      if (!conBianco && !conNero) continue;
+      const avversarioId = conBianco ? partita.nero_id : partita.bianco_id;
+      if (!avversarioId) continue;
+      const puntiAvversario = puntiPerId.get(avversarioId) ?? 0;
+      puntiAvversari.push(puntiAvversario);
+      const vinto =
+        (conBianco && (partita.risultato === "1-0" || partita.risultato === "1-0F")) ||
+        (conNero && (partita.risultato === "0-1" || partita.risultato === "0-1F"));
+      if (vinto) sonnebornBerger += puntiAvversario;
+      else if (partita.risultato === "1/2-1/2") sonnebornBerger += puntiAvversario / 2;
+    }
+    const buchholz = puntiAvversari.reduce((somma, p) => somma + p, 0);
+    const buchholzCut =
+      puntiAvversari.length > 0
+        ? buchholz - Math.min(...puntiAvversari)
+        : 0;
+    return { buchholzCut, sonnebornBerger };
+  }
+
   function datiExport(tipo: "classifica" | "accoppiamenti" | "giocatori" | "tabellone") {
     if (tipo === "classifica") {
       return {
         titolo: "Classifica",
-        intestazioni: ["Posizione", "Cognome", "Nome", "Titolo", "Elo", "Categoria", "Club", "Punti", "Buchholz", "Vittorie"],
+        intestazioni: ["Posizione", "Cognome", "Nome", "Titolo", "Elo", "Categoria", "Club", "Punti", "Buchholz", "Buchholz Cut 1", "Sonneborn-Berger", "Vittorie"],
         righe: classifica.map((riga, indice) => [
           indice + 1,
           riga.giocatore.cognome,
@@ -452,6 +518,8 @@ function TorneoPageInterna() {
           riga.giocatore.club,
           numeroCsv(riga.punti),
           numeroCsv(riga.buchholz),
+          numeroCsv(spareggiExtra(riga.giocatore.id).buchholzCut),
+          numeroCsv(spareggiExtra(riga.giocatore.id).sonnebornBerger),
           riga.vittorie,
         ]),
       };
@@ -535,7 +603,7 @@ function TorneoPageInterna() {
       const turni = Array.from({ length: ultimoTurno }, (_, i) => i + 1);
       return {
         titolo: "Tabellone incrociato",
-        intestazioni: ["Posizione", "Giocatore", "Elo", ...turni.map((t) => `T${t}`), "Punti", "Buchholz", "Vittorie"],
+        intestazioni: ["Posizione", "Giocatore", "Elo", ...turni.map((t) => `T${t}`), "Punti", "Buchholz", "Buchholz Cut 1", "Sonneborn-Berger", "Vittorie"],
         righe: classifica.map((riga, indice) => [
           indice + 1,
           `${riga.giocatore.cognome} ${riga.giocatore.nome}`,
@@ -543,6 +611,8 @@ function TorneoPageInterna() {
           ...turni.map((t) => cella(riga.giocatore.id, t)),
           numeroCsv(riga.punti),
           numeroCsv(riga.buchholz),
+          numeroCsv(spareggiExtra(riga.giocatore.id).buchholzCut),
+          numeroCsv(spareggiExtra(riga.giocatore.id).sonnebornBerger),
           riga.vittorie,
         ]),
       };
@@ -1241,6 +1311,8 @@ function TorneoPageInterna() {
                   <th className="px-4 py-3">Elo</th>
                   <th className="px-4 py-3">Punti</th>
                   <th className="px-4 py-3">Buchholz</th>
+                  <th className="px-4 py-3">Buchholz Cut 1</th>
+                  <th className="px-4 py-3">Sonneborn-Berger</th>
                   <th className="px-4 py-3">Vittorie</th>
                 </tr>
               </thead>
@@ -1252,6 +1324,8 @@ function TorneoPageInterna() {
                     <td className="px-4 py-3">{riga.giocatore.elo ?? "—"}</td>
                     <td className="px-4 py-3 font-semibold">{riga.punti}</td>
                     <td className="px-4 py-3">{riga.buchholz}</td>
+                    <td className="px-4 py-3">{spareggiExtra(riga.giocatore.id).buchholzCut}</td>
+                    <td className="px-4 py-3">{spareggiExtra(riga.giocatore.id).sonnebornBerger}</td>
                     <td className="px-4 py-3">{riga.vittorie}</td>
                   </tr>
                 ))}
@@ -1485,6 +1559,8 @@ function TorneoPageInterna() {
                     <th className="px-4 py-3">Elo</th>
                     <th className="px-4 py-3">Punti</th>
                     <th className="px-4 py-3">Buchholz</th>
+                    <th className="px-4 py-3">Buchholz Cut 1</th>
+                    <th className="px-4 py-3">Sonneborn-Berger</th>
                     <th className="px-4 py-3">Vittorie</th>
                   </tr>
                 </thead>
@@ -1496,6 +1572,8 @@ function TorneoPageInterna() {
                       <td className="px-4 py-3">{riga.giocatore.elo ?? "—"}</td>
                       <td className="px-4 py-3 font-semibold">{riga.punti}</td>
                       <td className="px-4 py-3">{riga.buchholz}</td>
+                      <td className="px-4 py-3">{spareggiExtra(riga.giocatore.id).buchholzCut}</td>
+                      <td className="px-4 py-3">{spareggiExtra(riga.giocatore.id).sonnebornBerger}</td>
                       <td className="px-4 py-3">{riga.vittorie}</td>
                     </tr>
                   ))}

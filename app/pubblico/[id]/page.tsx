@@ -121,10 +121,48 @@ function PubblicoPageInterna() {
     carica();
   }, [params.id]);
 
-  const classifica = useMemo(
-    () => calcolaClassifica(giocatori, partite),
-    [giocatori, partite]
-  );
+  const classifica = useMemo(() => {
+    const base = calcolaClassifica(giocatori, partite);
+    const puntiPerId = new Map(base.map((r) => [r.giocatore.id, r.punti]));
+    const extra = (giocatoreId: string) => {
+      const puntiAvversari: number[] = [];
+      let sonnebornBerger = 0;
+      for (const partita of partite) {
+        if (!partita.risultato || partita.risultato === "bye") continue;
+        const conBianco = partita.bianco_id === giocatoreId;
+        const conNero = partita.nero_id === giocatoreId;
+        if (!conBianco && !conNero) continue;
+        const avversarioId = conBianco ? partita.nero_id : partita.bianco_id;
+        if (!avversarioId) continue;
+        const puntiAvversario = puntiPerId.get(avversarioId) ?? 0;
+        puntiAvversari.push(puntiAvversario);
+        const vinto =
+          (conBianco && (partita.risultato === "1-0" || partita.risultato === "1-0F")) ||
+          (conNero && (partita.risultato === "0-1" || partita.risultato === "0-1F"));
+        if (vinto) sonnebornBerger += puntiAvversario;
+        else if (partita.risultato === "1/2-1/2") sonnebornBerger += puntiAvversario / 2;
+      }
+      const buchholz = puntiAvversari.reduce((somma, p) => somma + p, 0);
+      return {
+        buchholzCut:
+          puntiAvversari.length > 0 ? buchholz - Math.min(...puntiAvversari) : 0,
+        sonnebornBerger,
+      };
+    };
+    // Ordine spareggi dei tornei veri: punti, Buchholz Cut 1, Buchholz,
+    // Sonneborn-Berger, vittorie, Elo.
+    return [...base].sort((a, b) => {
+      if (b.punti !== a.punti) return b.punti - a.punti;
+      const ea = extra(a.giocatore.id);
+      const eb = extra(b.giocatore.id);
+      if (eb.buchholzCut !== ea.buchholzCut) return eb.buchholzCut - ea.buchholzCut;
+      if (b.buchholz !== a.buchholz) return b.buchholz - a.buchholz;
+      if (eb.sonnebornBerger !== ea.sonnebornBerger)
+        return eb.sonnebornBerger - ea.sonnebornBerger;
+      if (b.vittorie !== a.vittorie) return b.vittorie - a.vittorie;
+      return (b.giocatore.elo ?? 0) - (a.giocatore.elo ?? 0);
+    });
+  }, [giocatori, partite]);
 
   const giocatoriPerId = useMemo(
     () => new Map(giocatori.map((g) => [g.id, g])),
@@ -163,26 +201,33 @@ function PubblicoPageInterna() {
     setIscInviata(true);
   }
 
-  function cellaTabellone(giocatoreId: string, turno: number) {
-    const partita = partite.find(
-      (pt) =>
-        pt.turno === turno &&
-        (pt.bianco_id === giocatoreId || pt.nero_id === giocatoreId)
-    );
-    if (!partita) return "—";
-    if (partita.risultato === "bye") return "bye 1";
-    const conBianco = partita.bianco_id === giocatoreId;
-    const avversarioId = conBianco ? partita.nero_id : partita.bianco_id;
-    const numeroAvversario =
-      classifica.findIndex((r) => r.giocatore.id === avversarioId) + 1;
-    let simbolo = "·";
-    if (partita.risultato === "1/2-1/2") simbolo = "½";
-    else if (
-      (conBianco && (partita.risultato === "1-0" || partita.risultato === "1-0F")) ||
-      (!conBianco && (partita.risultato === "0-1" || partita.risultato === "0-1F"))
-    ) simbolo = "1";
-    else if (partita.risultato) simbolo = "0";
-    return `${numeroAvversario || "?"} ${conBianco ? "B" : "N"} ${simbolo}`;
+
+
+  function spareggiExtra(giocatoreId: string) {
+    const puntiPerId = new Map(classifica.map((r) => [r.giocatore.id, r.punti]));
+    const puntiAvversari: number[] = [];
+    let sonnebornBerger = 0;
+    for (const partita of partite) {
+      if (!partita.risultato || partita.risultato === "bye") continue;
+      const conBianco = partita.bianco_id === giocatoreId;
+      const conNero = partita.nero_id === giocatoreId;
+      if (!conBianco && !conNero) continue;
+      const avversarioId = conBianco ? partita.nero_id : partita.bianco_id;
+      if (!avversarioId) continue;
+      const puntiAvversario = puntiPerId.get(avversarioId) ?? 0;
+      puntiAvversari.push(puntiAvversario);
+      const vinto =
+        (conBianco && (partita.risultato === "1-0" || partita.risultato === "1-0F")) ||
+        (conNero && (partita.risultato === "0-1" || partita.risultato === "0-1F"));
+      if (vinto) sonnebornBerger += puntiAvversario;
+      else if (partita.risultato === "1/2-1/2") sonnebornBerger += puntiAvversario / 2;
+    }
+    const buchholz = puntiAvversari.reduce((somma, p) => somma + p, 0);
+    const buchholzCut =
+      puntiAvversari.length > 0
+        ? buchholz - Math.min(...puntiAvversari)
+        : 0;
+    return { buchholzCut, sonnebornBerger };
   }
 
   function nomeGiocatore(id: string | null) {
@@ -312,11 +357,10 @@ function PubblicoPageInterna() {
                     <th className="px-4 py-3">Elo</th>
                     {ultimoTurno > 0 ? (
                       <>
-                        {Array.from({ length: ultimoTurno }, (_, i) => i + 1).map((turno) => (
-                          <th key={turno} className="px-3 py-3 text-center">T{turno}</th>
-                        ))}
                         <th className="px-4 py-3">Punti</th>
                         <th className="px-4 py-3">Buchholz</th>
+                        <th className="px-4 py-3">Buchholz Cut 1</th>
+                        <th className="px-4 py-3">Sonneborn-Berger</th>
                         <th className="px-4 py-3">Vittorie</th>
                       </>
                     ) : (
@@ -341,11 +385,10 @@ function PubblicoPageInterna() {
                       <td className="px-4 py-3">{riga.giocatore.elo ?? "—"}</td>
                       {ultimoTurno > 0 ? (
                         <>
-                          {Array.from({ length: ultimoTurno }, (_, i) => i + 1).map((turno) => (
-                            <td key={turno} className="whitespace-nowrap px-3 py-3 text-center">{cellaTabellone(riga.giocatore.id, turno)}</td>
-                          ))}
                           <td className="px-4 py-3 font-semibold">{riga.punti}</td>
                           <td className="px-4 py-3">{riga.buchholz}</td>
+                          <td className="px-4 py-3">{spareggiExtra(riga.giocatore.id).buchholzCut}</td>
+                          <td className="px-4 py-3">{spareggiExtra(riga.giocatore.id).sonnebornBerger}</td>
                           <td className="px-4 py-3">{riga.vittorie}</td>
                         </>
                       ) : (
