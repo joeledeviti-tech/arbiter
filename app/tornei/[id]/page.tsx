@@ -47,6 +47,10 @@ type Torneo = {
   premi_senza_elo: boolean;
   premi_fascia_elo: number | null;
   premi_lista: PremioLista[] | null;
+  categorie: boolean;
+  tipo_torneo: string;
+  sezioni: string[] | null;
+  sezioni_unite: string[][] | null;
 };
 
 type Giocatore = {
@@ -56,9 +60,13 @@ type Giocatore = {
   elo: number | null;
   titolo: string | null;
   categoria: string | null;
+  anno_nascita: number | null;
   club: string | null;
   quota_pagata: boolean;
   ritirato: boolean;
+  sezione: string | null;
+  bye_prossimo_turno: boolean;
+  punti_bye: number;
 };
 
 type Partita = {
@@ -68,7 +76,69 @@ type Partita = {
   bianco_id: string | null;
   nero_id: string | null;
   risultato: string | null;
+  sezione: string | null;
 };
+
+
+function IconaMatita() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
+      <path d="m15 5 4 4" />
+    </svg>
+  );
+}
+
+function IconaCestino() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M3 6h18" />
+      <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
+      <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+      <line x1="10" x2="10" y1="11" y2="17" />
+      <line x1="14" x2="14" y1="11" y2="17" />
+    </svg>
+  );
+}
+
+function IconaPausa() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+      <rect x="6" y="4" width="4" height="16" rx="1" />
+      <rect x="14" y="4" width="4" height="16" rx="1" />
+    </svg>
+  );
+}
+
+function IconaPlay() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <polygon points="6 3 20 12 6 21 6 3" />
+    </svg>
+  );
+}
+
+function categoriaDaAnno(annoNascita: number | null, dataTorneo: string | null) {
+  if (!annoNascita) return null;
+  const annoTorneo = dataTorneo
+    ? Number(dataTorneo.slice(0, 4))
+    : new Date().getFullYear();
+  const eta = annoTorneo - annoNascita;
+  if (eta <= 8) return "U8";
+  if (eta <= 10) return "U10";
+  if (eta <= 12) return "U12";
+  if (eta <= 14) return "U14";
+  if (eta <= 16) return "U16";
+  if (eta <= 18) return "U18";
+  if (eta <= 20) return "U20";
+  if (eta >= 65) return "Over 65";
+  if (eta >= 50) return "Over 50";
+  return "Senior";
+}
+
+const sezioniPossibili = [
+  "U8", "U10", "U12", "U14", "U16", "U18", "U20", "Senior", "Over 50", "Over 65",
+];
 
 type PremioLista = {
   tipo: string;
@@ -101,6 +171,7 @@ type Iscrizione = {
   cognome: string;
   elo: number | null;
   categoria: string | null;
+  anno_nascita: number | null;
   club: string | null;
   contatto: string | null;
   stato: string;
@@ -188,6 +259,7 @@ function TorneoPageInterna() {
   const [ruoloTorneo, setRuoloTorneo] = useState<string | null>(null);
   const [sonoCreatore, setSonoCreatore] = useState(false);
   const [turnoVisto, setTurnoVisto] = useState<number | null>(null);
+  const [sezioneAttiva, setSezioneAttiva] = useState<string | null>(null);
   const [mioProfilo, setMioProfilo] = useState<{
     nome: string;
     cognome: string;
@@ -205,6 +277,8 @@ function TorneoPageInterna() {
   const [modEloGiocatore, setModEloGiocatore] = useState("");
   const [modTitoloGiocatore, setModTitoloGiocatore] = useState("");
   const [modCategoriaGiocatore, setModCategoriaGiocatore] = useState("");
+  const [modAnnoNascitaGiocatore, setModAnnoNascitaGiocatore] = useState("");
+  const [modSezioneGiocatore, setModSezioneGiocatore] = useState("");
   const [modClubGiocatore, setModClubGiocatore] = useState("");
   const [modQuotaGiocatore, setModQuotaGiocatore] = useState(false);
   const [annullaTorneoAperto, setAnnullaTorneoAperto] = useState(false);
@@ -225,6 +299,7 @@ function TorneoPageInterna() {
   const [elo, setElo] = useState("");
   const [titolo, setTitolo] = useState("");
   const [categoria, setCategoria] = useState("");
+  const [annoNascita, setAnnoNascita] = useState("");
   const [club, setClub] = useState("");
   const [quotaPagata, setQuotaPagata] = useState(false);
   const [caricamento, setCaricamento] = useState(false);
@@ -256,6 +331,11 @@ function TorneoPageInterna() {
   const [modPremiSenzaElo, setModPremiSenzaElo] = useState(false);
   const [modPremiFasciaElo, setModPremiFasciaElo] = useState("");
   const [modPremiLista, setModPremiLista] = useState<PremioLista[]>([]);
+  const [modCategorie, setModCategorie] = useState(true);
+  const [modTipoTorneo, setModTipoTorneo] = useState("categorie");
+  const [modSezioni, setModSezioni] = useState<string[]>([]);
+  const [modSezioniUnite, setModSezioniUnite] = useState<string[][]>([]);
+  const [unisciScelte, setUnisciScelte] = useState<string[]>([]);
 
   const puoArbitrare =
     sonoCreatore || ruoloTorneo === "arbitro" || ruoloTorneo === "entrambi";
@@ -367,13 +447,47 @@ function TorneoPageInterna() {
     });
   }, [staff, mioId]);
 
+  const aSezioni = torneo?.tipo_torneo === "sezioni";
+  const sezioniTorneo = aSezioni ? (torneo?.sezioni ?? []) : [];
+  const gruppiSezioni: string[][] = [];
+  if (aSezioni) {
+    const usate = new Set<string>();
+    for (const gruppo of torneo?.sezioni_unite ?? []) {
+      const valide = gruppo.filter((x) => sezioniTorneo.includes(x));
+      if (valide.length > 1) {
+        gruppiSezioni.push(valide);
+        valide.forEach((x) => usate.add(x));
+      }
+    }
+    for (const sezione of sezioniTorneo) {
+      if (!usate.has(sezione)) gruppiSezioni.push([sezione]);
+    }
+  }
+  const etichetteGruppi = gruppiSezioni.map((g) => g.join("+"));
+  const sezioneCorrente = aSezioni
+    ? sezioneAttiva && etichetteGruppi.includes(sezioneAttiva)
+      ? sezioneAttiva
+      : etichetteGruppi[0] ?? null
+    : null;
+  const gruppoCorrente =
+    gruppiSezioni.find((g) => g.join("+") === sezioneCorrente) ?? [];
+  const giocatoriSezione = aSezioni
+    ? giocatori.filter((g) => gruppoCorrente.includes(g.sezione ?? g.categoria ?? ""))
+    : giocatori;
+  const partiteSezione = aSezioni
+    ? partite.filter((pt) => pt.sezione === sezioneCorrente)
+    : partite;
+
   const classifica = useMemo(() => {
-    const base = calcolaClassifica(giocatori, partite);
+    const base = calcolaClassifica(giocatoriSezione, partiteSezione).map((r) => ({
+      ...r,
+      punti: r.punti + ((r.giocatore as { punti_bye?: number }).punti_bye ?? 0),
+    }));
     const puntiPerId = new Map(base.map((r) => [r.giocatore.id, r.punti]));
     const extra = (giocatoreId: string) => {
       const puntiAvversari: number[] = [];
       let sonnebornBerger = 0;
-      for (const partita of partite) {
+      for (const partita of partiteSezione) {
         if (!partita.risultato || partita.risultato === "bye") continue;
         const conBianco = partita.bianco_id === giocatoreId;
         const conNero = partita.nero_id === giocatoreId;
@@ -408,7 +522,7 @@ function TorneoPageInterna() {
       if (b.vittorie !== a.vittorie) return b.vittorie - a.vittorie;
       return (b.giocatore.elo ?? 0) - (a.giocatore.elo ?? 0);
     });
-  }, [giocatori, partite]);
+  }, [giocatoriSezione, partiteSezione]);
 
   const vincitoriPremi = useMemo(() => {
     if (!torneo) return [];
@@ -458,15 +572,15 @@ function TorneoPageInterna() {
   );
 
   const ultimoTurno = useMemo(
-    () => partite.reduce((massimo, partita) => Math.max(massimo, partita.turno), 0),
-    [partite]
+    () => partiteSezione.reduce((massimo, partita) => Math.max(massimo, partita.turno), 0),
+    [partiteSezione]
   );
   const turniTotali = torneo?.turni ?? 0;
   const turnoMostrato = turnoVisto ?? ultimoTurno;
-  const partiteTurnoMostrato = partite
+  const partiteTurnoMostrato = partiteSezione
     .filter((partita) => partita.turno === turnoMostrato)
     .sort((a, b) => a.scacchiera - b.scacchiera);
-  const partiteUltimoTurno = partite.filter((p) => p.turno === ultimoTurno);
+  const partiteUltimoTurno = partiteSezione.filter((p) => p.turno === ultimoTurno);
   const risultatiMancanti = partiteUltimoTurno.some((p) => !p.risultato);
   const torneoFinito =
     torneo !== null &&
@@ -478,7 +592,7 @@ function TorneoPageInterna() {
     const puntiPerId = new Map(classifica.map((r) => [r.giocatore.id, r.punti]));
     const puntiAvversari: number[] = [];
     let sonnebornBerger = 0;
-    for (const partita of partite) {
+    for (const partita of partiteSezione) {
       if (!partita.risultato || partita.risultato === "bye") continue;
       const conBianco = partita.bianco_id === giocatoreId;
       const conNero = partita.nero_id === giocatoreId;
@@ -528,7 +642,7 @@ function TorneoPageInterna() {
       for (const giocatore of giocatori) {
         puntiPrimaDelTurno.set(giocatore.id, 0);
       }
-      for (const partita of partite) {
+      for (const partita of partiteSezione) {
         if (partita.turno >= turnoMostrato || !partita.risultato) continue;
         const punti = puntiRisultato(partita.risultato);
         if (partita.bianco_id) {
@@ -548,7 +662,7 @@ function TorneoPageInterna() {
       return {
         titolo: `Accoppiamenti Turno ${turnoMostrato}`,
         intestazioni: ["Turno", "Scacchiera", "Bianco", "Punti bianco", "Elo bianco", "Nero", "Punti nero", "Elo nero", "Risultato"],
-        righe: partite
+        righe: partiteSezione
           .filter((partita) => partita.turno === turnoMostrato)
           .map((partita) => {
             const bianco = partita.bianco_id
@@ -578,7 +692,7 @@ function TorneoPageInterna() {
 
     if (tipo === "tabellone") {
       const cella = (giocatoreId: string, turno: number) => {
-        const partita = partite.find(
+        const partita = partiteSezione.find(
           (pt) =>
             pt.turno === turno &&
             (pt.bianco_id === giocatoreId || pt.nero_id === giocatoreId)
@@ -839,6 +953,10 @@ function TorneoPageInterna() {
     setModPremiSenzaElo(torneo.premi_senza_elo ?? false);
     setModPremiFasciaElo(torneo.premi_fascia_elo?.toString() ?? "");
     setModPremiLista(torneo.premi_lista ?? []);
+    setModCategorie(torneo.categorie ?? true);
+    setModTipoTorneo(torneo.tipo_torneo ?? (torneo.categorie ? "categorie" : "open"));
+    setModSezioni(torneo.sezioni ?? []);
+    setModSezioniUnite(torneo.sezioni_unite ?? []);
     setModTempoPersonalizzato(
       Boolean(torneo.tempo && !tempiDiGioco.includes(torneo.tempo))
     );
@@ -886,6 +1004,10 @@ function TorneoPageInterna() {
                 .join(" · ")
             : modPremi || null,
         premi_lista: modPremiLista,
+        categorie: modTipoTorneo !== "open",
+        tipo_torneo: modTipoTorneo,
+        sezioni: modTipoTorneo === "sezioni" ? modSezioni : [],
+        sezioni_unite: modTipoTorneo === "sezioni" ? modSezioniUnite : [],
         scadenza_iscrizioni: modScadenza || null,
         ora_scadenza_iscrizioni: modOraScadenza || null,
         max_giocatori: modMaxGiocatori ? Number(modMaxGiocatori) : null,
@@ -998,7 +1120,14 @@ function TorneoPageInterna() {
       cognome,
       elo: elo ? Number(elo) : null,
       titolo: titolo || null,
-      categoria: categoria || null,
+      categoria: torneo?.categorie
+        ? categoriaDaAnno(annoNascita ? Number(annoNascita) : null, torneo.data)
+        : null,
+      anno_nascita: annoNascita ? Number(annoNascita) : null,
+      sezione:
+        torneo?.tipo_torneo === "sezioni"
+          ? categoriaDaAnno(annoNascita ? Number(annoNascita) : null, torneo.data)
+          : null,
       club: club || null,
       quota_pagata: quotaPagata,
     });
@@ -1012,6 +1141,7 @@ function TorneoPageInterna() {
     setElo("");
     setTitolo("");
     setCategoria("");
+    setAnnoNascita("");
     setClub("");
     setQuotaPagata(false);
     carica();
@@ -1032,6 +1162,8 @@ function TorneoPageInterna() {
     setModEloGiocatore(giocatore.elo?.toString() ?? "");
     setModTitoloGiocatore(giocatore.titolo ?? "");
     setModCategoriaGiocatore(giocatore.categoria ?? "");
+    setModAnnoNascitaGiocatore(giocatore.anno_nascita?.toString() ?? "");
+    setModSezioneGiocatore(giocatore.sezione ?? "");
     setModClubGiocatore(giocatore.club ?? "");
     setModQuotaGiocatore(giocatore.quota_pagata);
   }
@@ -1047,7 +1179,23 @@ function TorneoPageInterna() {
         cognome: modCognomeGiocatore,
         elo: modEloGiocatore ? Number(modEloGiocatore) : null,
         titolo: modTitoloGiocatore || null,
-        categoria: modCategoriaGiocatore || null,
+        categoria: torneo?.categorie
+          ? categoriaDaAnno(
+              modAnnoNascitaGiocatore ? Number(modAnnoNascitaGiocatore) : null,
+              torneo.data
+            )
+          : null,
+        anno_nascita: modAnnoNascitaGiocatore
+          ? Number(modAnnoNascitaGiocatore)
+          : null,
+        sezione:
+          torneo?.tipo_torneo === "sezioni"
+            ? modSezioneGiocatore ||
+              categoriaDaAnno(
+                modAnnoNascitaGiocatore ? Number(modAnnoNascitaGiocatore) : null,
+                torneo.data
+              )
+            : null,
         club: modClubGiocatore || null,
         quota_pagata: modQuotaGiocatore,
       })
@@ -1075,6 +1223,24 @@ function TorneoPageInterna() {
       giocatore.ritirato
         ? `${giocatore.cognome} ${giocatore.nome} è di nuovo in torneo.`
         : `${giocatore.cognome} ${giocatore.nome} è ritirato: non verrà accoppiato nei prossimi turni.`
+    );
+    carica();
+  }
+
+  async function cambiaByeRichiesto(giocatore: Giocatore) {
+    const supabase = createClient();
+    const { error } = await supabase
+      .from("players")
+      .update({ bye_prossimo_turno: !giocatore.bye_prossimo_turno })
+      .eq("id", giocatore.id);
+    if (error) {
+      setMessaggio("Errore bye: " + error.message);
+      return;
+    }
+    setMessaggio(
+      giocatore.bye_prossimo_turno
+        ? `${giocatore.cognome} ${giocatore.nome}: bye annullato, gioca il prossimo turno.`
+        : `${giocatore.cognome} ${giocatore.nome}: bye a richiesta, salta il prossimo turno e prende mezzo punto.`
     );
     carica();
   }
@@ -1111,7 +1277,7 @@ function TorneoPageInterna() {
       setErroreCorrezione("Un giocatore compare più di una volta.");
       return;
     }
-    const attivi = giocatori.filter((g) => !g.ritirato).map((g) => g.id);
+    const attivi = giocatoriSezione.filter((g) => !g.ritirato).map((g) => g.id);
     const mancanti = attivi.filter((id) => !scelti.includes(id));
     if (mancanti.length > 0) {
       const nomi = mancanti
@@ -1130,7 +1296,8 @@ function TorneoPageInterna() {
       .from("matches")
       .delete()
       .eq("tournament_id", torneo.id)
-      .eq("turno", ultimoTurno);
+      .eq("turno", ultimoTurno)
+      .eq("sezione", sezioneCorrente);
     if (erroreElimina) {
       setErroreCorrezione("Errore: " + erroreElimina.message);
       return;
@@ -1144,6 +1311,7 @@ function TorneoPageInterna() {
         bianco_id: riga.bianco_id,
         nero_id: riga.nero_id || null,
         risultato: riga.nero_id ? null : "bye",
+        sezione: sezioneCorrente,
       }))
     );
     if (error) {
@@ -1157,7 +1325,7 @@ function TorneoPageInterna() {
 
   async function generaTurno() {
     if (!torneo) return;
-    if (giocatori.filter((g) => !g.ritirato).length < 2) {
+    if (giocatoriSezione.filter((g) => !g.ritirato).length < 2) {
       setMessaggio("Servono almeno 2 giocatori per generare un turno.");
       return;
     }
@@ -1170,12 +1338,15 @@ function TorneoPageInterna() {
       setMessaggio("I turni sono finiti.");
       return;
     }
+    const giocatoriInGioco = giocatoriSezione.filter(
+      (g) => !g.bye_prossimo_turno
+    );
     const accoppiamenti =
       torneo.formato === "girone"
-        ? generaAccoppiamentiGirone(giocatori, prossimoTurno)
+        ? generaAccoppiamentiGirone(giocatoriInGioco, prossimoTurno)
         : torneo.formato === "eliminazione"
-          ? generaAccoppiamentiEliminazione(giocatori, partite, prossimoTurno)
-          : generaAccoppiamentiSvizzero(giocatori, partite, prossimoTurno);
+          ? generaAccoppiamentiEliminazione(giocatoriInGioco, partiteSezione, prossimoTurno)
+          : generaAccoppiamentiSvizzero(giocatoriInGioco, partiteSezione, prossimoTurno);
     const supabase = createClient();
     const { error } = await supabase.from("matches").insert(
       accoppiamenti.map((accoppiamento, indice) => ({
@@ -1185,11 +1356,21 @@ function TorneoPageInterna() {
         bianco_id: accoppiamento.bianco_id,
         nero_id: accoppiamento.nero_id,
         risultato: accoppiamento.risultato,
+        sezione: sezioneCorrente,
       }))
     );
     if (error) {
       setMessaggio("Errore: " + error.message);
       return;
+    }
+    for (const giocatore of giocatoriSezione.filter((g) => g.bye_prossimo_turno)) {
+      await supabase
+        .from("players")
+        .update({
+          bye_prossimo_turno: false,
+          punti_bye: (giocatore.punti_bye ?? 0) + 0.5,
+        })
+        .eq("id", giocatore.id);
     }
     await supabase
       .from("tournaments")
@@ -1306,9 +1487,30 @@ function TorneoPageInterna() {
           </details>
         )}
 
+        {aSezioni && sezioniTorneo.length > 0 && (
+          <div className="mt-10 flex flex-wrap gap-2">
+            {etichetteGruppi.map((sezione) => (
+              <button
+                key={sezione}
+                onClick={() => {
+                  setSezioneAttiva(sezione);
+                  setTurnoVisto(null);
+                }}
+                className={
+                  sezione === sezioneCorrente
+                    ? "rounded-md bg-neutral-900 px-5 py-2 text-white"
+                    : "rounded-md border border-neutral-300 bg-white px-5 py-2"
+                }
+              >
+                {sezione} ({giocatori.filter((g) => sezione.split("+").includes(g.sezione ?? g.categoria ?? "")).length})
+              </button>
+            ))}
+          </div>
+        )}
+
         <section id="classifica" className="mt-14">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-2xl font-semibold">Classifica</h2>
+            <h2 className="text-2xl font-semibold">Classifica{aSezioni && sezioneCorrente ? ` · ${sezioneCorrente}` : ""}</h2>
             <button onClick={() => setExportAperto("classifica")} className={pulsanteCsvClass}>Scarica CSV</button>
           </div>
           <div className="mt-6 overflow-x-auto rounded-lg border border-neutral-200 bg-white">
@@ -1439,8 +1641,13 @@ function TorneoPageInterna() {
                 <input value={titolo} onChange={(e) => setTitolo(e.target.value)} placeholder="CM, FM, IM..." className={inputClass} />
               </div>
               <div>
-                <label className={labelClass}>Categoria</label>
-                <input value={categoria} onChange={(e) => setCategoria(e.target.value)} placeholder="U16, Over 65..." className={inputClass} />
+                <label className={labelClass}>Anno di nascita</label>
+                <input type="number" value={annoNascita} onChange={(e) => setAnnoNascita(e.target.value)} placeholder="Esempio 2012" className={inputClass} />
+                {torneo.categorie && annoNascita && (
+                  <p className="mt-1 text-sm text-neutral-600">
+                    Categoria: {categoriaDaAnno(Number(annoNascita), torneo.data)}
+                  </p>
+                )}
               </div>
               <div>
                 <label className={labelClass}>Club</label>
@@ -1471,19 +1678,28 @@ function TorneoPageInterna() {
                       {giocatore.categoria ? ` · ${giocatore.categoria}` : ""}
                       {giocatore.club ? ` · ${giocatore.club}` : ""}
                       {giocatore.quota_pagata ? " · Quota pagata ✓" : ""}
-                      {giocatore.ritirato ? " · Ritirato" : ""}
+                      {giocatore.ritirato ? " · Ritirato" : ""}{giocatore.bye_prossimo_turno ? " · Bye prossimo turno" : ""}
                     </p>
                   </div>
                   {puoOrganizzare && (
-                    <div className="flex flex-wrap gap-2">
-                      <button onClick={() => apriModificaGiocatore(giocatore)} className="rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm">Modifica</button>
-                      <button onClick={() => cambiaRitiro(giocatore)} className="rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm">
-                        {giocatore.ritirato ? "Riattiva" : "Ritira"}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button title="Modifica giocatore" aria-label="Modifica giocatore" onClick={() => apriModificaGiocatore(giocatore)} className="rounded-md border border-neutral-300 bg-white p-2 text-neutral-700 hover:bg-neutral-100">
+                        <IconaMatita />
                       </button>
-                      <button onClick={() => cambiaQuota(giocatore)} className="rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm">
-                        {giocatore.quota_pagata ? "Quota pagata ✓" : "Quota da pagare"}
+                      <button title={giocatore.ritirato ? "Riattiva giocatore" : "Ritira giocatore"} aria-label={giocatore.ritirato ? "Riattiva giocatore" : "Ritira giocatore"} onClick={() => cambiaRitiro(giocatore)} className="rounded-md border border-neutral-300 bg-white p-2 text-neutral-700 hover:bg-neutral-100">
+                        {giocatore.ritirato ? <IconaPlay /> : <IconaPausa />}
                       </button>
-                      <button onClick={() => setGiocatoreDaEliminare(giocatore)} className="rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm">Elimina</button>
+                      {!giocatore.ritirato && (
+                        <button title={giocatore.bye_prossimo_turno ? "Annulla bye" : "Bye prossimo turno, mezzo punto"} aria-label="Bye prossimo turno" onClick={() => cambiaByeRichiesto(giocatore)} className={giocatore.bye_prossimo_turno ? "rounded-md border border-neutral-900 bg-neutral-900 px-2 py-1 text-sm font-semibold text-white" : "rounded-md border border-neutral-300 bg-white px-2 py-1 text-sm font-semibold text-neutral-700 hover:bg-neutral-100"}>
+                          ½
+                        </button>
+                      )}
+                      <button title={giocatore.quota_pagata ? "Quota pagata, clicca per annullare" : "Segna quota pagata"} aria-label="Quota pagata" onClick={() => cambiaQuota(giocatore)} className={giocatore.quota_pagata ? "rounded-md border border-green-600 bg-green-600 px-2 py-1 text-sm font-semibold text-white" : "rounded-md border border-neutral-300 bg-white px-2 py-1 text-sm font-semibold text-neutral-700 hover:bg-neutral-100"}>
+                        €
+                      </button>
+                      <button title="Elimina giocatore" aria-label="Elimina giocatore" onClick={() => setGiocatoreDaEliminare(giocatore)} className="rounded-md border border-red-300 bg-white p-2 text-red-700 hover:bg-red-50">
+                        <IconaCestino />
+                      </button>
                     </div>
                   )}
                 </div>
@@ -1745,6 +1961,91 @@ function TorneoPageInterna() {
               </div>
             </div>
             <div className="rounded-md border border-neutral-200 p-4 sm:col-span-2">
+              <label className={labelClass}>Tipo di torneo</label>
+              <select
+                value={modTipoTorneo}
+                onChange={(e) => setModTipoTorneo(e.target.value)}
+                className={inputClass}
+              >
+                <option value="open">Open, senza categorie</option>
+                <option value="categorie">Open con premi di categoria</option>
+                <option value="sezioni">Sezioni per categoria</option>
+              </select>
+              {modTipoTorneo === "sezioni" && (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {sezioniPossibili.map((sezione) => (
+                    <label key={sezione} className="flex items-center gap-1 rounded-full border border-neutral-300 bg-white px-3 py-1 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={modSezioni.includes(sezione)}
+                        onChange={(e) =>
+                          setModSezioni((attuali) =>
+                            e.target.checked
+                              ? [...attuali, sezione]
+                              : attuali.filter((x) => x !== sezione)
+                          )
+                        }
+                      />
+                      {sezione}
+                    </label>
+                  ))}
+                </div>
+              )}
+              <p className="mt-2 text-sm text-neutral-600">
+                Con le categorie attive, dall&apos;anno di nascita Arbiter ricava da solo U8, U10, U12, U14, U16, U18, U20, Senior, Over 50 e Over 65.
+              </p>
+              {modTipoTorneo === "sezioni" && (
+                <div className="mt-4">
+                  <p className="font-medium">Unisci sezioni con pochi giocatori</p>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {modSezioni.map((sezione) => (
+                      <label key={sezione} className="flex items-center gap-1 rounded-full border border-neutral-300 bg-white px-3 py-1 text-sm">
+                        <input
+                          type="checkbox"
+                          checked={unisciScelte.includes(sezione)}
+                          onChange={(e) =>
+                            setUnisciScelte((attuali) =>
+                              e.target.checked
+                                ? [...attuali, sezione]
+                                : attuali.filter((x) => x !== sezione)
+                            )
+                          }
+                        />
+                        {sezione}
+                      </label>
+                    ))}
+                  </div>
+                  <button type="button" onClick={() => {
+                    if (unisciScelte.length < 2) return;
+                    setModSezioniUnite((attuali) => {
+                      const restanti = attuali.filter(
+                        (g) => !g.some((x) => unisciScelte.includes(x))
+                      );
+                      const giaUnite = attuali
+                        .filter((g) => g.some((x) => unisciScelte.includes(x)))
+                        .flat();
+                      const gruppo = Array.from(new Set([...giaUnite, ...unisciScelte]));
+                      return [...restanti, gruppo];
+                    });
+                    setUnisciScelte([]);
+                  }} className="mt-3 rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm">
+                    Aggiungi unione
+                  </button>
+                  <p className="mt-2 text-sm text-neutral-600">
+                    Spunta due o più sezioni e premi Aggiungi unione. Puoi creare più unioni, e se spunti una sezione già unita, il gruppo si allarga.
+                  </p>
+                  {modSezioniUnite.map((gruppo, indice) => (
+                    <p key={indice} className="mt-2 text-sm">
+                      {gruppo.join(" + ")} giocano insieme{" "}
+                      <button type="button" onClick={() => setModSezioniUnite((attuali) => attuali.filter((_, i) => i !== indice))} className="underline">
+                        Togli unione
+                      </button>
+                    </p>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div className="rounded-md border border-neutral-200 p-4 sm:col-span-2">
               <p className="font-medium">Premi</p>
               <p className="mt-1 text-sm text-neutral-600">
                 Una riga per premio: a chi va e cos&apos;è. Il bando si scrive da solo da questa lista.
@@ -1913,8 +2214,24 @@ function TorneoPageInterna() {
                 <input value={modTitoloGiocatore} onChange={(e) => setModTitoloGiocatore(e.target.value)} placeholder="CM, FM, IM..." className={inputClass} />
               </div>
               <div>
-                <label className={labelClass}>Categoria</label>
-                <input value={modCategoriaGiocatore} onChange={(e) => setModCategoriaGiocatore(e.target.value)} placeholder="U16, Over 65..." className={inputClass} />
+                <label className={labelClass}>Anno di nascita</label>
+                <input type="number" value={modAnnoNascitaGiocatore} onChange={(e) => setModAnnoNascitaGiocatore(e.target.value)} placeholder="Esempio 2012" className={inputClass} />
+                {torneo.categorie && modAnnoNascitaGiocatore && (
+                  <p className="mt-1 text-sm text-neutral-600">
+                    Categoria: {categoriaDaAnno(Number(modAnnoNascitaGiocatore), torneo.data)}
+                  </p>
+                )}
+                {torneo.tipo_torneo === "sezioni" && (
+                  <>
+                    <label className={labelClass}>Sezione</label>
+                    <select value={modSezioneGiocatore} onChange={(e) => setModSezioneGiocatore(e.target.value)} className={inputClass}>
+                      <option value="">Automatica dall&apos;anno di nascita</option>
+                      {(torneo.sezioni ?? []).map((sezione) => (
+                        <option key={sezione} value={sezione}>{sezione}</option>
+                      ))}
+                    </select>
+                  </>
+                )}
               </div>
               <div>
                 <label className={labelClass}>Club</label>
@@ -1984,7 +2301,7 @@ function TorneoPageInterna() {
                     className="rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm"
                   >
                     <option value="">Bianco...</option>
-                    {giocatori.filter((g) => !g.ritirato).map((g) => (
+                    {giocatoriSezione.filter((g) => !g.ritirato).map((g) => (
                       <option key={g.id} value={g.id}>{g.cognome} {g.nome}{g.elo ? ` (${g.elo})` : ""}</option>
                     ))}
                   </select>
@@ -1999,7 +2316,7 @@ function TorneoPageInterna() {
                     className="rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm"
                   >
                     <option value="">Bye</option>
-                    {giocatori.filter((g) => !g.ritirato).map((g) => (
+                    {giocatoriSezione.filter((g) => !g.ritirato).map((g) => (
                       <option key={g.id} value={g.id}>{g.cognome} {g.nome}{g.elo ? ` (${g.elo})` : ""}</option>
                     ))}
                   </select>

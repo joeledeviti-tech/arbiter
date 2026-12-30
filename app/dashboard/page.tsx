@@ -302,7 +302,7 @@ export default function DashboardPage() {
                     href={`/tornei/${torneo.id}/locandina`}
                     className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm"
                   >
-                    Genera locandina
+                    Genera bando
                   </a>
                   {utenteId === torneo.creator_id && (
                     <button

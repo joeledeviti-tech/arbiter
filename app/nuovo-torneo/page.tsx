@@ -9,6 +9,10 @@ import {
   tempiDiGioco,
 } from "@/lib/opzioni-locandina";
 
+const sezioniPossibili = [
+  "U8", "U10", "U12", "U14", "U16", "U18", "U20", "Senior", "Over 50", "Over 65",
+];
+
 type PremioLista = {
   tipo: string;
   dettaglio: string;
@@ -47,6 +51,9 @@ export default function NuovoTorneoPage() {
   const [ruoloProfilo, setRuoloProfilo] = useState<string | null>(null);
   const [nome, setNome] = useState("");
   const [formato, setFormato] = useState("svizzero");
+  const [categorie, setCategorie] = useState(true);
+  const [tipoTorneo, setTipoTorneo] = useState("categorie");
+  const [sezioni, setSezioni] = useState<string[]>(["U8", "U10", "U12", "U14", "U16", "U18"]);
   const [turni, setTurni] = useState(5);
   const [luogo, setLuogo] = useState("");
   const [data, setData] = useState("");
@@ -130,6 +137,9 @@ export default function NuovoTorneoPage() {
         creator_id: user.id,
         nome,
         formato,
+        categorie: tipoTorneo !== "open",
+        tipo_torneo: tipoTorneo,
+        sezioni: tipoTorneo === "sezioni" ? sezioni : [],
         turni,
         luogo: luogo || null,
         data: data || null,
@@ -242,6 +252,39 @@ export default function NuovoTorneoPage() {
               <option value="girone">Girone all&apos;italiana</option>
               <option value="eliminazione">Eliminazione diretta</option>
             </select>
+          </div>
+
+          <div>
+            <label className={labelClass}>Tipo di torneo</label>
+            <select
+              value={tipoTorneo}
+              onChange={(e) => setTipoTorneo(e.target.value)}
+              className={inputClass}
+            >
+              <option value="open">Open, senza categorie</option>
+              <option value="categorie">Open con premi di categoria</option>
+              <option value="sezioni">Sezioni per categoria</option>
+            </select>
+            {tipoTorneo === "sezioni" && (
+              <div className="mt-3 flex flex-wrap gap-2">
+                {sezioniPossibili.map((sezione) => (
+                  <label key={sezione} className="flex items-center gap-1 rounded-full border border-neutral-300 bg-white px-3 py-1 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={sezioni.includes(sezione)}
+                      onChange={(e) =>
+                        setSezioni((attuali) =>
+                          e.target.checked
+                            ? [...attuali, sezione]
+                            : attuali.filter((x) => x !== sezione)
+                        )
+                      }
+                    />
+                    {sezione}
+                  </label>
+                ))}
+              </div>
+            )}
           </div>
 
           <div>

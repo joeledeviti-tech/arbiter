@@ -21,6 +21,9 @@ type Torneo = {
   ora_scadenza_iscrizioni: string | null;
   max_giocatori: number | null;
   quota: number | null;
+  tipo_torneo: string;
+  sezioni: string[] | null;
+  sezioni_unite: string[][] | null;
 };
 
 type Giocatore = {
@@ -32,6 +35,9 @@ type Giocatore = {
   categoria: string | null;
   club: string | null;
   ritirato: boolean;
+  sezione: string | null;
+  bye_prossimo_turno: boolean;
+  punti_bye: number;
 };
 
 type Partita = {
@@ -41,6 +47,7 @@ type Partita = {
   bianco_id: string | null;
   nero_id: string | null;
   risultato: string | null;
+  sezione: string | null;
 };
 
 const nomiFormato: Record<string, string> = {
@@ -60,6 +67,24 @@ function dataItaliana(data: string | null) {
   return testo.charAt(0).toUpperCase() + testo.slice(1);
 }
 
+function categoriaDaAnno(annoNascita: number | null, dataTorneo: string | null) {
+  if (!annoNascita) return null;
+  const annoTorneo = dataTorneo
+    ? Number(dataTorneo.slice(0, 4))
+    : new Date().getFullYear();
+  const eta = annoTorneo - annoNascita;
+  if (eta <= 8) return "U8";
+  if (eta <= 10) return "U10";
+  if (eta <= 12) return "U12";
+  if (eta <= 14) return "U14";
+  if (eta <= 16) return "U16";
+  if (eta <= 18) return "U18";
+  if (eta <= 20) return "U20";
+  if (eta >= 65) return "Over 65";
+  if (eta >= 50) return "Over 50";
+  return "Senior";
+}
+
 function PubblicoPageInterna() {
   const params = useParams();
   const [torneo, setTorneo] = useState<Torneo | null>(null);
@@ -67,11 +92,13 @@ function PubblicoPageInterna() {
   const [partite, setPartite] = useState<Partita[]>([]);
   const [messaggio, setMessaggio] = useState("Caricamento...");
   const [turnoVisto, setTurnoVisto] = useState<number | null>(null);
+  const [sezioneAttiva, setSezioneAttiva] = useState<string | null>(null);
   const [sezione, setSezione] = useState<"torneo" | "iscrizione">("torneo");
   const [iscNome, setIscNome] = useState("");
   const [iscCognome, setIscCognome] = useState("");
   const [iscElo, setIscElo] = useState("");
   const [iscCategoria, setIscCategoria] = useState("");
+  const [iscAnnoNascita, setIscAnnoNascita] = useState("");
   const [iscClub, setIscClub] = useState("");
   const [iscContatto, setIscContatto] = useState("");
   const [iscMessaggio, setIscMessaggio] = useState("");
@@ -100,7 +127,7 @@ function PubblicoPageInterna() {
 
       const { data: giocatoriData } = await supabase
         .from("players")
-        .select("id, nome, cognome, elo, titolo, categoria, club, ritirato")
+        .select("id, nome, cognome, elo, titolo, categoria, club, ritirato, sezione, bye_prossimo_turno, punti_bye")
         .eq("tournament_id", params.id)
         .order("elo", { ascending: false, nullsFirst: false })
         .order("cognome", { ascending: true });
@@ -121,13 +148,47 @@ function PubblicoPageInterna() {
     carica();
   }, [params.id]);
 
+  const aSezioni = torneo?.tipo_torneo === "sezioni";
+  const sezioniTorneo = aSezioni ? (torneo?.sezioni ?? []) : [];
+  const gruppiSezioni: string[][] = [];
+  if (aSezioni) {
+    const usate = new Set<string>();
+    for (const gruppo of torneo?.sezioni_unite ?? []) {
+      const valide = gruppo.filter((x) => sezioniTorneo.includes(x));
+      if (valide.length > 1) {
+        gruppiSezioni.push(valide);
+        valide.forEach((x) => usate.add(x));
+      }
+    }
+    for (const sezione of sezioniTorneo) {
+      if (!usate.has(sezione)) gruppiSezioni.push([sezione]);
+    }
+  }
+  const etichetteGruppi = gruppiSezioni.map((g) => g.join("+"));
+  const sezioneCorrente = aSezioni
+    ? sezioneAttiva && etichetteGruppi.includes(sezioneAttiva)
+      ? sezioneAttiva
+      : etichetteGruppi[0] ?? null
+    : null;
+  const gruppoCorrente =
+    gruppiSezioni.find((g) => g.join("+") === sezioneCorrente) ?? [];
+  const giocatoriSezione = aSezioni
+    ? giocatori.filter((g) => gruppoCorrente.includes(g.sezione ?? g.categoria ?? ""))
+    : giocatori;
+  const partiteSezione = aSezioni
+    ? partite.filter((pt) => pt.sezione === sezioneCorrente)
+    : partite;
+
   const classifica = useMemo(() => {
-    const base = calcolaClassifica(giocatori, partite);
+    const base = calcolaClassifica(giocatoriSezione, partiteSezione).map((r) => ({
+      ...r,
+      punti: r.punti + ((r.giocatore as { punti_bye?: number }).punti_bye ?? 0),
+    }));
     const puntiPerId = new Map(base.map((r) => [r.giocatore.id, r.punti]));
     const extra = (giocatoreId: string) => {
       const puntiAvversari: number[] = [];
       let sonnebornBerger = 0;
-      for (const partita of partite) {
+      for (const partita of partiteSezione) {
         if (!partita.risultato || partita.risultato === "bye") continue;
         const conBianco = partita.bianco_id === giocatoreId;
         const conNero = partita.nero_id === giocatoreId;
@@ -162,19 +223,19 @@ function PubblicoPageInterna() {
       if (b.vittorie !== a.vittorie) return b.vittorie - a.vittorie;
       return (b.giocatore.elo ?? 0) - (a.giocatore.elo ?? 0);
     });
-  }, [giocatori, partite]);
+  }, [giocatoriSezione, partiteSezione]);
 
   const giocatoriPerId = useMemo(
     () => new Map(giocatori.map((g) => [g.id, g])),
     [giocatori]
   );
 
-  const ultimoTurno = partite.reduce(
+  const ultimoTurno = partiteSezione.reduce(
     (massimo, partita) => Math.max(massimo, partita.turno),
     0
   );
   const turnoMostrato = turnoVisto ?? ultimoTurno;
-  const partiteTurno = partite.filter((p) => p.turno === turnoMostrato);
+  const partiteTurno = partiteSezione.filter((p) => p.turno === turnoMostrato);
 
   async function inviaIscrizione(e: React.FormEvent) {
     e.preventDefault();
@@ -187,7 +248,11 @@ function PubblicoPageInterna() {
       nome: iscNome.trim(),
       cognome: iscCognome.trim(),
       elo: iscElo ? Number(iscElo) : null,
-      categoria: iscCategoria.trim() || null,
+      categoria: categoriaDaAnno(
+        iscAnnoNascita ? Number(iscAnnoNascita) : null,
+        torneo.data
+      ),
+      anno_nascita: iscAnnoNascita ? Number(iscAnnoNascita) : null,
       club: iscClub.trim() || null,
       contatto: iscContatto.trim() || null,
     });
@@ -207,7 +272,7 @@ function PubblicoPageInterna() {
     const puntiPerId = new Map(classifica.map((r) => [r.giocatore.id, r.punti]));
     const puntiAvversari: number[] = [];
     let sonnebornBerger = 0;
-    for (const partita of partite) {
+    for (const partita of partiteSezione) {
       if (!partita.risultato || partita.risultato === "bye") continue;
       const conBianco = partita.bianco_id === giocatoreId;
       const conNero = partita.nero_id === giocatoreId;
@@ -263,6 +328,27 @@ function PubblicoPageInterna() {
             .filter(Boolean)
             .join(" · ")}
         </p>
+
+        {aSezioni && sezioniTorneo.length > 0 && sezione === "torneo" && (
+          <div className="mt-10 flex flex-wrap gap-2">
+            {etichetteGruppi.map((sezioneNome) => (
+              <button
+                key={sezioneNome}
+                onClick={() => {
+                  setSezioneAttiva(sezioneNome);
+                  setTurnoVisto(null);
+                }}
+                className={
+                  sezioneNome === sezioneCorrente
+                    ? "rounded-md bg-neutral-900 px-5 py-2 text-white"
+                    : "rounded-md border border-neutral-300 bg-white px-5 py-2"
+                }
+              >
+                {sezioneNome} ({giocatori.filter((g) => sezioneNome.split("+").includes(g.sezione ?? g.categoria ?? "")).length})
+              </button>
+            ))}
+          </div>
+        )}
 
         {torneo.iscrizioni_aperte && (
           <div className="mt-10 flex gap-2">
@@ -323,8 +409,13 @@ function PubblicoPageInterna() {
                   <input type="number" value={iscElo} onChange={(e) => setIscElo(e.target.value)} placeholder="1600" className="mt-1 w-full rounded-md border border-neutral-300 bg-white px-3 py-2" />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium">Categoria</label>
-                  <input value={iscCategoria} onChange={(e) => setIscCategoria(e.target.value)} placeholder="U16, Over 65..." className="mt-1 w-full rounded-md border border-neutral-300 bg-white px-3 py-2" />
+                  <label className="block text-sm font-medium">Anno di nascita</label>
+                  <input type="number" value={iscAnnoNascita} onChange={(e) => setIscAnnoNascita(e.target.value)} placeholder="Esempio 2012" className="mt-1 w-full rounded-md border border-neutral-300 bg-white px-3 py-2" />
+                  {iscAnnoNascita && (
+                    <p className="mt-1 text-sm text-neutral-600">
+                      Categoria: {categoriaDaAnno(Number(iscAnnoNascita), torneo.data)}
+                    </p>
+                  )}
                 </div>
                 <div>
                   <label className="block text-sm font-medium">Club</label>
@@ -344,8 +435,8 @@ function PubblicoPageInterna() {
         ) : (
           <>
         <section className="mt-12">
-          <h2 className="text-2xl font-semibold">{ultimoTurno > 0 ? "Classifica" : `Giocatori (${giocatori.length})`}</h2>
-          {giocatori.length === 0 ? (
+          <h2 className="text-2xl font-semibold">{ultimoTurno > 0 ? "Classifica" : `Giocatori (${giocatoriSezione.length})`}</h2>
+          {giocatoriSezione.length === 0 ? (
             <p className="mt-4 text-neutral-600">Nessun giocatore ancora.</p>
           ) : (
             <div className="mt-5 overflow-x-auto rounded-lg border border-neutral-200 bg-white">
