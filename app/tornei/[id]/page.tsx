@@ -506,7 +506,12 @@ function TorneoPageInterna() {
 
   async function copiaLinkPubblico() {
     if (!torneo) return;
-    const link = `${window.location.origin}/pubblico/${torneo.id}`;
+    const origine =
+      window.location.hostname === "localhost" ||
+      window.location.hostname === "127.0.0.1"
+        ? "https://arbiter-beige.vercel.app"
+        : window.location.origin;
+    const link = `${origine}/pubblico/${torneo.id}`;
     try {
       await navigator.clipboard.writeText(link);
       setMessaggio("Link pubblico copiato: incollalo dove vuoi condividerlo.");
