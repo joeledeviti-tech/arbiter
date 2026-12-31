@@ -1454,7 +1454,7 @@ function TorneoPageInterna() {
 
   if (!torneo) {
     return (
-      <main className="min-h-screen bg-neutral-50 text-neutral-900">
+      <main className="min-h-screen overflow-x-hidden bg-neutral-50 text-neutral-900">
         <div className="mx-auto max-w-3xl px-6 py-20">
           <p className="text-neutral-600">{messaggio}</p>
         </div>
@@ -1492,8 +1492,8 @@ function TorneoPageInterna() {
           {torneo.ora ? ` · ${torneo.ora.slice(0, 5)}` : ""}
           {torneo.ora_fine ? `–${torneo.ora_fine.slice(0, 5)}` : ""}
         </p>
-        <div className="mt-3 flex items-start justify-between gap-4">
-          <h1 className="text-4xl font-semibold">{torneo.nome}</h1>
+        <div className="mt-3 flex flex-wrap items-start justify-between gap-4">
+          <h1 className="min-w-0 break-words text-4xl font-semibold">{torneo.nome}</h1>
           <div className="flex shrink-0 gap-2">
             <a href="/dashboard" title="Torna ai tuoi tornei" aria-label="Torna ai tuoi tornei" className="rounded-full border border-neutral-300 bg-white p-3 text-neutral-700 transition hover:bg-neutral-100 active:scale-95">
               <IconaFrecciaIndietro />
