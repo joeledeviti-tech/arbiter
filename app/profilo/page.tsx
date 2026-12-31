@@ -16,6 +16,8 @@ export default function ProfiloPage() {
   const [messaggio, setMessaggio] = useState("Caricamento...");
   const [caricamento, setCaricamento] = useState(false);
   const [eliminaAperto, setEliminaAperto] = useState(false);
+  const [nuovaPassword, setNuovaPassword] = useState("");
+  const [confermaPassword, setConfermaPassword] = useState("");
 
   useEffect(() => {
     async function carica() {
@@ -142,6 +144,31 @@ export default function ProfiloPage() {
     setMessaggio(
       "Ti abbiamo mandato un'email di conferma al nuovo indirizzo. Aprila per completare il cambio."
     );
+  }
+
+  async function cambiaPassword(e: React.FormEvent) {
+    e.preventDefault();
+    if (nuovaPassword.length < 6) {
+      setMessaggio("Errore: la password deve avere almeno 6 caratteri.");
+      return;
+    }
+    if (nuovaPassword !== confermaPassword) {
+      setMessaggio("Errore: le due password non coincidono.");
+      return;
+    }
+    setCaricamento(true);
+    const supabase = createClient();
+    const { error } = await supabase.auth.updateUser({
+      password: nuovaPassword,
+    });
+    setCaricamento(false);
+    if (error) {
+      setMessaggio("Errore cambio password: " + error.message);
+      return;
+    }
+    setNuovaPassword("");
+    setConfermaPassword("");
+    setMessaggio("Password cambiata. La prossima volta entra con la nuova.");
   }
 
   async function esci() {
@@ -284,6 +311,23 @@ export default function ProfiloPage() {
         </div>
 
         <div className="mt-12 border-t border-neutral-200 pt-8">
+          <h2 className="text-xl font-semibold">Password</h2>
+          <form onSubmit={cambiaPassword} className="mt-4 space-y-4">
+            <div>
+              <label className={labelClass}>Nuova password</label>
+              <input type="password" required value={nuovaPassword} onChange={(e) => setNuovaPassword(e.target.value)} className={inputClass} />
+            </div>
+            <div>
+              <label className={labelClass}>Ripeti la nuova password</label>
+              <input type="password" required value={confermaPassword} onChange={(e) => setConfermaPassword(e.target.value)} className={inputClass} />
+            </div>
+            <button type="submit" disabled={caricamento} className="w-full rounded-md border border-neutral-300 bg-white px-5 py-3 transition active:scale-[0.99] disabled:opacity-50">
+              Cambia password
+            </button>
+          </form>
+        </div>
+
+        <div className="mt-12 border-t border-neutral-200 pt-8">
           <h2 className="text-xl font-semibold">Account</h2>
           <button
             onClick={esci}
@@ -301,7 +345,12 @@ export default function ProfiloPage() {
           </button>
         </div>
 
-        {messaggio && <p className="mt-4 text-sm text-neutral-700">{messaggio}</p>}
+        {messaggio && messaggio !== "Caricamento..." && (
+          <div className={messaggio.startsWith("Errore") ? "fixed inset-x-4 bottom-4 z-[70] mx-auto max-w-md rounded-lg bg-red-700 px-5 py-4 text-center font-medium text-white shadow-xl" : "fixed inset-x-4 bottom-4 z-[70] mx-auto max-w-md rounded-lg bg-neutral-900 px-5 py-4 text-center font-medium text-white shadow-xl"}>
+            {messaggio}
+            <button onClick={() => setMessaggio("")} className="ml-3 underline">Chiudi</button>
+          </div>
+        )}
         <p className="mt-6 text-sm text-neutral-600">
           <a href="/dashboard" className="underline">
             Torna ai tuoi tornei

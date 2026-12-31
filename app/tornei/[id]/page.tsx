@@ -118,6 +118,33 @@ function IconaPlay() {
   );
 }
 
+
+function IconaFrecciaIndietro() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="m12 19-7-7 7-7" /><path d="M19 12H5" />
+    </svg>
+  );
+}
+
+function IconaDocumento() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
+      <path d="M14 2v4a2 2 0 0 0 2 2h4" /><path d="M10 9H8" /><path d="M16 13H8" /><path d="M16 17H8" />
+    </svg>
+  );
+}
+
+function IconaPersonaPiu() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M2 21a8 8 0 0 1 13.292-6" /><circle cx="10" cy="8" r="5" />
+      <path d="M19 16v6" /><path d="M22 19h-6" />
+    </svg>
+  );
+}
+
 function categoriaDaAnno(annoNascita: number | null, dataTorneo: string | null) {
   if (!annoNascita) return null;
   const annoTorneo = dataTorneo
@@ -1467,9 +1494,17 @@ function TorneoPageInterna() {
         </p>
         <div className="mt-3 flex items-start justify-between gap-4">
           <h1 className="text-4xl font-semibold">{torneo.nome}</h1>
-          {sonoCreatore && (
-            <button onClick={apriImpostazioni} title="Impostazioni torneo" className="rounded-full border border-neutral-300 bg-white px-4 py-2 text-lg">⚙</button>
-          )}
+          <div className="flex shrink-0 gap-2">
+            <a href="/dashboard" title="Torna ai tuoi tornei" aria-label="Torna ai tuoi tornei" className="rounded-full border border-neutral-300 bg-white p-3 text-neutral-700 transition hover:bg-neutral-100 active:scale-95">
+              <IconaFrecciaIndietro />
+            </a>
+            <a href={`/tornei/${torneo.id}/locandina`} title="Genera bando" aria-label="Genera bando" className="rounded-full border border-neutral-300 bg-white p-3 text-neutral-700 transition hover:bg-neutral-100 active:scale-95">
+              <IconaDocumento />
+            </a>
+            {sonoCreatore && (
+              <button onClick={apriImpostazioni} title="Impostazioni torneo" aria-label="Impostazioni torneo" className="rounded-full border border-neutral-300 bg-white px-4 py-2 text-lg transition hover:bg-neutral-100 active:scale-95">⚙</button>
+            )}
+          </div>
         </div>
         {ruoloTorneo && (
           <p className="mt-2 text-sm text-neutral-500">
@@ -1477,19 +1512,19 @@ function TorneoPageInterna() {
             {sonoCreatore ? " · Proprietario" : ""}
           </p>
         )}
-        <div className="mt-6 flex flex-wrap gap-3">
-          <a href={`/tornei/${torneo.id}/locandina`} className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm">Genera bando</a>
-          {puoOrganizzare && (
-            <a href={`/tornei/${torneo.id}/invita`} className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm">Invita</a>
-          )}
-          <a href="/dashboard" className="rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm">Torna ai tuoi tornei</a>
-        </div>
-
-        {messaggio && <p className="mt-4 text-sm text-neutral-700">{messaggio}</p>}
+        {messaggio && (
+          <div className={messaggio.startsWith("Errore") || messaggio.startsWith("Servono") || messaggio.startsWith("Inserisci") ? "fixed inset-x-4 bottom-4 z-[70] mx-auto max-w-md rounded-lg bg-red-700 px-5 py-4 text-center font-medium text-white shadow-xl" : "fixed inset-x-4 bottom-4 z-[70] mx-auto max-w-md rounded-lg bg-neutral-900 px-5 py-4 text-center font-medium text-white shadow-xl"}>
+            {messaggio}
+            <button onClick={() => setMessaggio("")} className="ml-3 underline">Chiudi</button>
+          </div>
+        )}
 
         {puoOrganizzare && (
           <details className="mt-10 rounded-lg border border-neutral-200 bg-white p-6">
             <summary className="cursor-pointer text-xl font-semibold">Staff del torneo ({staffOrdinato.length})</summary>
+            <a href={`/tornei/${torneo.id}/invita`} className="mt-4 inline-flex items-center gap-2 rounded-md bg-neutral-900 px-4 py-2 text-sm text-white transition active:scale-95">
+              <IconaPersonaPiu /> Invita nello staff
+            </a>
             <div className="mt-5 space-y-3">
               {staffOrdinato.length === 0 ? (
                 <p className="text-sm text-neutral-600">Nessuno staff ancora. Invita arbitri e organizzatori.</p>
